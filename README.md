@@ -1,0 +1,81 @@
+# CallCue
+
+Finish a phone call, get the plans you just made as suggestions, and add them to your calendar with one click.
+
+A personal tool, not for sale. "CallCue" is a working name.
+
+> **Status: documentation and one small experiment. There is no product code yet.** Next up is stage 1.
+
+## How it will work
+
+1. You put on a headset and call a friend using LINE for Mac.
+2. CallCue detects the call and starts listening after a 3-second countdown. Click "Not this call" to keep it out.
+3. After you hang up, it lists the plans you made. CallCue's interface is in Traditional Chinese; this is a translation:
+
+```
+2 plans from your last call
+
+Dinner · Fri 12/25 19:00 · Gongguan Station
+"7 in the evening at Gongguan Station, then"     [Add] [Dismiss]
+
+Badminton · Wed 12/30 18:30
+"Badminton next Wednesday at 6:30 in the evening" [Add] [Dismiss]
+```
+
+4. Nothing reaches your calendar until you click "Add". Suggestions you haven't handled stay in a menu bar list until the date of the plan has passed.
+
+Listening and plan detection both run on the Mac. Audio is never saved, and the transcript is discarded once the plans have been extracted.
+
+## Rules for the first version
+
+| Situation | What CallCue does |
+|---|---|
+| Both people agreed, and a date was mentioned | Suggests it |
+| "Let's eat sometime", a declined invitation, or something involving only one person | Ignores it |
+| The plan changed during the call | Suggests only the final version |
+| No time was mentioned | Suggests an all-day event |
+| A start time but no duration | Defaults to 1 hour |
+| Not sure | Suggests it anyway: an extra suggestion beats a missed plan |
+
+[GLOSSARY.md](GLOSSARY.md) defines the exact terms (in Traditional Chinese).
+
+## Three stages
+
+Each stage has to meet its bar before the next one starts.
+
+| Stage | Goal | Done when |
+|---|---|---|
+| **1. Audio capture** | Prove that call audio can be captured from LINE for Mac | In one real LINE call, both voices are captured separately and transcribed, and the start and end of the call are detected automatically |
+| **2. Mac app** | Suggestions after the call, adding to the calendar, and the pending list | Across 10 real calls, at least 80% of plans are caught, with no more than 3 extra suggestions in total |
+| **3. Dynamic Island** | Send suggestions to the iPhone and act on them from the Dynamic Island | After a real call, the suggestion appears in the Dynamic Island, and "Add" creates exactly one event |
+
+- If stage 1 fails, work stops and the approach is reconsidered.
+- If stage 2 misses its bar, detection gets fixed before any Dynamic Island work.
+- Stage 2 doesn't store call content, so the user notes three numbers after each call: plans made, plans caught, and extra suggestions.
+
+## Not in the first version
+
+- LINE calls on iPhone, regular phone calls, or other calling apps
+- Checking for conflicts or duplicates, or changing and cancelling events already added
+- Suggestions during the call
+- Distribution to other people or the App Store
+
+## Open questions
+
+- **How to read "7 o'clock" when nobody said morning or evening.** To be settled before stage 2.
+- **Where a suggestion goes if it's ignored on the iPhone.** To be settled before stage 3.
+- The final name.
+
+## Requirements
+
+- Mac: macOS 27, LINE for Mac, and a headset with a microphone (the Mac mini has no built-in one)
+- iPhone (stage 3 only): iOS 27 and a model with the Dynamic Island
+
+## Documentation
+
+Everything except this README is written in Traditional Chinese.
+
+- [GLOSSARY.md](GLOSSARY.md): terms used throughout the project
+- [docs/adr/](docs/adr/): key decisions and the reasons behind them
+- [docs/research/platform-limits.md](docs/research/platform-limits.md): platform limits, similar products, and what hasn't been tested yet
+- [experiments/plan-detection/](experiments/plan-detection/): an accuracy experiment using synthetic speech
