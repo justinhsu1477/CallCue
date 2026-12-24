@@ -4,7 +4,7 @@ Finish a phone call, get the plans you just made as suggestions, and add them to
 
 A personal tool, not for sale. "CallCue" is a working name.
 
-> **Status: stage 1 in progress.** The Mac app can listen to another app and transcribe it, tested with synthetic speech. It has not been tested on a real LINE call yet.
+> **Status: stage 1 in progress.** An earlier build captured synthetic speech from another app and transcribed it. Capture has not been run again since the project was restructured, and it has never been tested on a real LINE call. Signing with a development certificate works, but the permission prompts of that build have not been tested.
 
 ## How it will work
 

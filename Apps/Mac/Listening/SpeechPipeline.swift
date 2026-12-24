@@ -78,7 +78,14 @@ enum SpeechPipeline {
                     await analyzer.cancelAndFinishNow()
                 }
             }
-            try await group.waitForAll()
+            // `waitForAll()` would hide a failure until the call ends.
+            do {
+                for try await _ in group {}
+            } catch {
+                // Ends the results, which may otherwise keep waiting.
+                await analyzer.cancelAndFinishNow()
+                throw error
+            }
         }
     }
 }

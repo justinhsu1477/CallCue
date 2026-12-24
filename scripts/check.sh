@@ -27,11 +27,14 @@ check_format() {
 # frameworks nobody thought to forbid.
 check_core_imports() {
     local allowed='Foundation' core=Packages/CallCueCore/Sources imports bad
-    imports=$(grep -rnE '^[[:space:]]*(@[^[:space:]]+[[:space:]]+)*([a-z]+[[:space:]]+)?import[[:space:]]' \
-        --include='*.swift' "$core")
+    local import='[[:space:]]*(@[^[:space:]]+[[:space:]]+)*([a-z]+[[:space:]]+)?import[[:space:]]+'
+    local kind='((typealias|struct|class|enum|protocol|let|var|func)[[:space:]]+)?'
+    imports=$(grep -rnE "^$import" --include='*.swift' "$core")
     # grep exits with 1 when it finds nothing, and with 2 when it could not search.
     (( $? <= 1 )) || return 1
-    bad=$(print -r -- "$imports" | grep -vE "import[[:space:]]+$allowed([[:space:]]|\$)" | grep .)
+    # Compares the module name itself, so a trailing comment cannot hide another import.
+    bad=$(print -r -- "$imports" |
+        grep -vE "^[^:]+:[0-9]+:$import$kind$allowed([.;[:space:]]|\$)" | grep .)
     [[ -z "$bad" ]] && return 0
     print -r -- "$bad"
     print "CallCueCore may import only: $allowed. Code that needs a screen, sound, speech or the"

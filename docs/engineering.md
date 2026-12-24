@@ -18,6 +18,7 @@
 - 用 Swift 6 語言模式，資料競爭在編譯時就擋下。
 - 畫面和狀態用 `@MainActor` 明確標在主執行緒上，真的要並行的才用 `@concurrent` 或 actor 移出去。[Swift 6.2](https://swift.org/blog/swift-6.2-released/)
 - **不要把專案的預設隔離改成 MainActor。** 音訊回呼會跟著被當成主執行緒的程式，在音訊執行緒執行時就會當掉。
+- **一組工作裡有一個失敗就要馬上處理時，用 `for try await _ in group {}`。** `waitForAll()` 會等全部做完才丟出錯誤，通話中就看不到辨識失敗。（用小程式實測）
 - `@unchecked Sendable` 和 `nonisolated(unsafe)` 是最後手段，旁邊要註明為什麼安全。
 
 ## 即時收音
@@ -25,7 +26,7 @@
 - **音訊回呼裡只複製資料並交出去。** 轉格式、辨識、更新畫面都在別處做，回呼慢了就會掉音。
 - **「成功」不代表有聲音。** 沒有系統錄音權限時不會報錯，只會收到無聲。所以要量音量，一直無聲就提示使用者檢查權限。（經驗談：[1](https://github.com/jluster96/vibescribe/issues/25)、[2](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
 - **聚合裝置要有真正的輸出裝置當主裝置**，只放 tap 會收到無聲。（[經驗談](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
-- **自己建的聚合裝置也會被列成輸入裝置。** 沒接麥克風時，系統會把它當成預設麥克風，`AVAudioEngine` 接著直接當掉。開麥克風前先排除它。（實測）
+- **自己建的聚合裝置也會被列成輸入裝置。** 沒接麥克風時，系統會把它當成預設麥克風，`AVAudioEngine` 接著直接當掉。開麥克風前先排除它。沒裝過 tap 時，收尾也不要碰 `inputNode`。（實測當掉的是開麥克風；收尾是照同樣原因預防）
 - **交給音訊框架的回呼，要在 `@MainActor` 以外的地方建立**，否則在音訊執行緒執行時會當掉。
 - **macOS 27 起 `installTap` 已淘汰**，改用 `installAudioTap`。它會丟出錯誤，回呼收到的是唯讀的緩衝區。（只用記憶體裡的資料確認過複製結果相同，還沒用真的麥克風實測）
 - **格式用讀的，不要寫死。** 取樣率和聲道會隨耳機改變。

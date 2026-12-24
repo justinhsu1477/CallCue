@@ -19,6 +19,7 @@ final class MicrophoneCapture: Capture {
 
     private let continuation: AsyncStream<CapturedAudio>.Continuation
     private let engine = AVAudioEngine()
+    private var isTapInstalled = false
 
     init() throws {
         (audio, continuation) = AsyncStream.makeStream()
@@ -32,6 +33,7 @@ final class MicrophoneCapture: Capture {
             try engine.inputNode.installAudioTap(
                 onBus: 0, bufferSize: 4096, format: format,
                 tapProvider: Self.receiver(sink: continuation))
+            isTapInstalled = true
             engine.prepare()
             try engine.start()
         } catch {
@@ -72,7 +74,9 @@ final class MicrophoneCapture: Capture {
     }
 
     func stop() {
-        engine.inputNode.removeTap(onBus: 0)
+        // Reaching for `inputNode` without a microphone can crash, so leave it alone if unused.
+        if isTapInstalled { engine.inputNode.removeTap(onBus: 0) }
+        isTapInstalled = false
         engine.stop()
         continuation.finish()
     }

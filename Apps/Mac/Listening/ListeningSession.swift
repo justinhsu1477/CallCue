@@ -4,6 +4,8 @@ import OSLog
 import Observation
 
 /// Listens to both sides of a call and keeps the words in memory only.
+///
+/// Opens the microphone only for a LINE call. The self-test source must never hear the user.
 @MainActor
 @Observable
 final class ListeningSession {
@@ -33,7 +35,9 @@ final class ListeningSession {
         isListening = true
         currentRun += 1
         transcript = Transcript()
-        channels = [.user: Channel(), .other: Channel()]
+        let hearsUser = source == .line
+        channels = [.other: Channel()]
+        if hearsUser { channels[.user] = Channel() }
         logger.info("Listening started")
         work = Task {
             // The two sides are independent: one failing must not silence the other.
@@ -42,11 +46,13 @@ final class ListeningSession {
                 guard !processes.isEmpty else { throw ListeningError.sourceNotRunning }
                 return try ProcessTapCapture(processes: processes)
             }
-            async let user: Void = listen(to: .user) {
-                try await MicrophoneCapture.requestAccess()
-                return try MicrophoneCapture()
+            if hearsUser {
+                await listen(to: .user) {
+                    try await MicrophoneCapture.requestAccess()
+                    return try MicrophoneCapture()
+                }
             }
-            _ = await (other, user)
+            await other
         }
     }
 
@@ -62,11 +68,16 @@ final class ListeningSession {
     /// Stops and forgets everything heard, including words still being recognized.
     func discard() {
         stop()
-        currentRun += 1
         clearTranscript()
     }
 
     func clearTranscript() {
+        if !isListening {
+            // The last words may still be on their way. Drop them too.
+            currentRun += 1
+            work?.cancel()
+            for speaker in channels.keys { channels[speaker]?.peak = 0 }
+        }
         transcript = Transcript()
     }
 

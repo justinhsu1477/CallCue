@@ -14,8 +14,9 @@ final class CallMonitor {
     private let source: CallSource
     private let logger = Logger(subsystem: "CallCue", category: "calls")
     private let clock = ContinuousClock()
+    private let startedAt = ContinuousClock.now
     private var tracker = CallTracker()
-    /// Set when the user started listening by hand, so call detection leaves it alone.
+    /// Set while the user is listening by hand, so call detection does not start or restart it.
     private var isManual = false
 
     init(source: CallSource) {
@@ -25,18 +26,23 @@ final class CallMonitor {
 
     /// Checks for a call twice a second until the task is cancelled.
     func watchForCalls() async {
-        let start = clock.now
         while !Task.isCancelled {
-            if !isManual {
-                do {
-                    let event = tracker.update(try source.activity(), now: clock.now - start)
-                    phase = tracker.phase
-                    if let event { handle(event) }
-                } catch {
-                    problem = "無法偵測通話：\(error.localizedDescription)"
-                }
-            }
+            checkForCall()
             try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
+    private func checkForCall() {
+        do {
+            let event = tracker.update(try source.activity(), now: clock.now - startedAt)
+            // The user is in charge of this call. Skipping it keeps detection from starting again
+            // after a manual stop, while its end is still noticed.
+            if isManual { tracker.skipCurrentCall() }
+            phase = tracker.phase
+            problem = nil
+            if let event { handle(event) }
+        } catch {
+            problem = "無法偵測通話：\(error.localizedDescription)"
         }
     }
 
@@ -48,10 +54,12 @@ final class CallMonitor {
 
     func startManually() {
         isManual = true
-        startListening()
+        session.start()
     }
 
     func stopManually() {
+        // A call may have begun since the last check. It has to be seen before manual mode ends.
+        checkForCall()
         isManual = false
         session.stop()
     }
@@ -61,15 +69,12 @@ final class CallMonitor {
         case .callDetected:
             logger.info("Call detected")
         case .listeningStarted:
-            startListening()
+            session.start()
         case .callEnded(let wasListening):
             logger.info("Call ended, was listening: \(wasListening)")
+            // Also ends manual listening, so the microphone does not stay on after a call.
+            isManual = false
             session.stop()
         }
-    }
-
-    private func startListening() {
-        problem = nil
-        session.start()
     }
 }

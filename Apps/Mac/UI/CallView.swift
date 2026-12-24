@@ -59,7 +59,7 @@ struct CallView: View {
                 .foregroundStyle(.secondary)
             Spacer()
             Button("清除文字") { monitor.session.clearTranscript() }
-                .disabled(monitor.session.transcript.lines.isEmpty)
+                .disabled(monitor.session.transcript.isEmpty)
         }
     }
 }
@@ -115,7 +115,7 @@ private struct TranscriptView: View {
         }
         .defaultScrollAnchor(.bottom)
         .overlay {
-            if transcript.lines.isEmpty && transcript.inProgress.isEmpty {
+            if transcript.isEmpty {
                 Text("還沒有文字").foregroundStyle(.secondary)
             }
         }

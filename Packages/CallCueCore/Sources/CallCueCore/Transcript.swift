@@ -23,6 +23,8 @@ public struct Transcript: Sendable {
     /// What each speaker is saying right now. It may still change.
     public private(set) var inProgress: [Speaker: String] = [:]
 
+    public var isEmpty: Bool { lines.isEmpty && inProgress.isEmpty }
+
     public init() {}
 
     /// The two speakers are transcribed separately, so finished lines can arrive out of order.
