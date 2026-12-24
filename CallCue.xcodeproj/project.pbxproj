@@ -1,0 +1,259 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		CA11C0E00000000000000001 /* CallCueCore in Frameworks */ = {isa = PBXBuildFile; productRef = CA11C0E00000000000000002 /* CallCueCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		CA11C0E00000000000000003 /* CallCue.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CallCue.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		CA11C0E00000000000000004 /* Exceptions for "Mac" folder in "CallCue" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Support/Info.plist,
+			);
+			target = CA11C0E0000000000000000A /* CallCue */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		CA11C0E00000000000000005 /* Mac */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				CA11C0E00000000000000004 /* Exceptions for "Mac" folder in "CallCue" target */,
+			);
+			name = Mac;
+			path = Apps/Mac;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		CA11C0E00000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CA11C0E00000000000000001 /* CallCueCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		CA11C0E00000000000000007 = {
+			isa = PBXGroup;
+			children = (
+				CA11C0E00000000000000005 /* Mac */,
+				CA11C0E00000000000000008 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		CA11C0E00000000000000008 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				CA11C0E00000000000000003 /* CallCue.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		CA11C0E0000000000000000A /* CallCue */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CA11C0E0000000000000000B /* Build configuration list for PBXNativeTarget "CallCue" */;
+			buildPhases = (
+				CA11C0E0000000000000000C /* Sources */,
+				CA11C0E00000000000000006 /* Frameworks */,
+				CA11C0E0000000000000000D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				CA11C0E00000000000000005 /* Mac */,
+			);
+			name = CallCue;
+			packageProductDependencies = (
+				CA11C0E00000000000000002 /* CallCueCore */,
+			);
+			productName = CallCue;
+			productReference = CA11C0E00000000000000003 /* CallCue.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		CA11C0E0000000000000000E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2730;
+				LastUpgradeCheck = 2730;
+				TargetAttributes = {
+					CA11C0E0000000000000000A = {
+						CreatedOnToolsVersion = 27.3;
+					};
+				};
+			};
+			buildConfigurationList = CA11C0E0000000000000000F /* Build configuration list for PBXProject "CallCue" */;
+			developmentRegion = "zh-Hant";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hant",
+				Base,
+			);
+			mainGroup = CA11C0E00000000000000007;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				CA11C0E00000000000000010 /* XCLocalSwiftPackageReference "Packages/CallCueCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = CA11C0E00000000000000008 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				CA11C0E0000000000000000A /* CallCue */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		CA11C0E0000000000000000D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		CA11C0E0000000000000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		CA11C0E00000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		CA11C0E00000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 27.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		CA11C0E00000000000000013 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Apps/Mac/Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.justinhsu1477.callcue;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		CA11C0E00000000000000014 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Apps/Mac/Support/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.justinhsu1477.callcue;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		CA11C0E0000000000000000B /* Build configuration list for PBXNativeTarget "CallCue" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CA11C0E00000000000000013 /* Debug */,
+				CA11C0E00000000000000014 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CA11C0E0000000000000000F /* Build configuration list for PBXProject "CallCue" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CA11C0E00000000000000011 /* Debug */,
+				CA11C0E00000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		CA11C0E00000000000000010 /* XCLocalSwiftPackageReference "Packages/CallCueCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/CallCueCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		CA11C0E00000000000000002 /* CallCueCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = CallCueCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = CA11C0E0000000000000000E /* Project object */;
+}
