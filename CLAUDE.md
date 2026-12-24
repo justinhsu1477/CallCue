@@ -4,7 +4,24 @@
 
 ## 目前階段
 
-**文件階段。** 使用者明確說可以開工後，才寫程式、建 Xcode 專案或安裝套件。開工從階段 1 開始，README 的完成條件達到後，先回報結果，等使用者同意再進下一階段。階段改變時，同步更新這一節和 README 的「Status」。
+**階段 1：測收音，進行中。** 收音和轉文字已用合成語音跑通，還沒用真實 LINE 通話驗收。README 的完成條件達到後，先回報結果，等使用者同意再進下一階段。階段改變時，同步更新這一節和 README 的「Status」。
+
+Justin 不懂 iOS 和 Mac 開發，整個專案由 AI 來做。技術選擇自己決定，用白話說明；只有產品行為、隱私、花錢、很難回頭的事才問。
+
+## 每次工作的流程
+
+1. 讀相關文件：程式放哪裡看 [docs/architecture.md](docs/architecture.md)，Swift 寫法看 [docs/engineering.md](docs/engineering.md)，決定的原因看 [docs/adr/](docs/adr/)。踩到新的坑，當下就補進 engineering.md。
+2. 做最小的修改。
+3. 跑 `./scripts/check.sh`，全部通過才算完成。
+4. 打包並打開 App，跑過改到的流程。
+5. 用白話繁體中文回報：改了什麼、測了什麼、什麼還沒測。
+
+## 開發
+
+- 前期先不寫新的測試，用實際執行驗證。已有的測試由 `check.sh` 一起跑。
+- 打包：`./scripts/build-app.sh`，再用 `open .build/CallCue.app` 啟動。
+- 不靠真實通話測收音：播放合成語音，再用 `open -n -W --stdout <檔案> .build/CallCue.app --args --self-test <播放程式的 PID> <秒數>`。
+- 每次重新用臨時簽章打包，macOS 都會重問權限；用開發憑證簽章就不會。
 
 ## 用 ADR 做決定
 

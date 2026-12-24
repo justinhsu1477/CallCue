@@ -4,7 +4,7 @@ Finish a phone call, get the plans you just made as suggestions, and add them to
 
 A personal tool, not for sale. "CallCue" is a working name.
 
-> **Status: documentation and one small experiment. There is no product code yet.** Next up is stage 1.
+> **Status: stage 1 in progress.** The Mac app can listen to another app and transcribe it, tested with synthetic speech. It has not been tested on a real LINE call yet.
 
 ## How it will work
 
@@ -68,8 +68,18 @@ Each stage has to meet its bar before the next one starts.
 
 ## Requirements
 
-- Mac: macOS 27, LINE for Mac, and a headset with a microphone (the Mac mini has no built-in one)
+- Mac: macOS 27, Xcode 27.3 or later, LINE for Mac, and a headset with a microphone (the Mac mini has no built-in one)
 - iPhone (stage 3 only): iOS 27 and a model with the Dynamic Island
+
+## Build and check
+
+```sh
+./scripts/check.sh       # app build, core tests, formatting and import rules; no signing needed
+./scripts/build-app.sh   # signed app
+open .build/CallCue.app
+```
+
+`build-app.sh` needs an Apple Development certificate, which Xcode creates once you add your Apple ID. On first use, macOS asks for microphone and system audio recording access.
 
 ## Documentation
 
@@ -77,5 +87,8 @@ Everything except this README is written in Traditional Chinese.
 
 - [GLOSSARY.md](GLOSSARY.md): terms used throughout the project
 - [docs/adr/](docs/adr/): key decisions and the reasons behind them
+- [docs/architecture.md](docs/architecture.md): where code goes and which way dependencies point
+- [docs/working-with-ai.md](docs/working-with-ai.md): how the owner asks AI agents for work and accepts it
+- [docs/engineering.md](docs/engineering.md): engineering rules for the Swift code, with sources
 - [docs/research/platform-limits.md](docs/research/platform-limits.md): platform limits, similar products, and what hasn't been tested yet
 - [experiments/plan-detection/](experiments/plan-detection/): an accuracy experiment using synthetic speech
