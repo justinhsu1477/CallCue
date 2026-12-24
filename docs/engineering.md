@@ -1,0 +1,73 @@
+# Mac／iPhone 開發守則
+
+寫或審查 CallCue 的 Swift 程式前先讀。每條都附來源；標「經驗談」的來自開發者文章，不是 Apple 的保證。2026-12-24 整理。
+
+## 動手前
+
+- **先對 SDK，再對文件。** 線上文件和安裝的 Xcode 版本可能不同。用 `xcrun --show-sdk-path` 找到 SDK，搜尋 `.swiftinterface` 或標頭檔確認。
+- **`AnalyzerInputConverter` 在 Xcode 27.3 的 SDK 裡已經有了**（macOS 27 以上），可以把聲音轉成辨識要的格式。目前還是用自己寫的 `SpeechFormatConverter`，還沒換、也還沒實測。
+- **只要最少的權限**，並在 Info.plist 用白話寫清楚用途。
+
+## 架構
+
+- **邏輯和硬體分開。** 狀態、日期、文字處理放在 `CallCueCore`，不碰麥克風、LINE 或畫面，才能用一般測試驗證。收音和畫面只做薄薄一層。資料夾和依賴方向見 [architecture.md](architecture.md)。
+- **不引入第三方套件**，除非 Apple 框架做不到。要加時先說明理由。
+
+## Swift 並行
+
+- 用 Swift 6 語言模式，資料競爭在編譯時就擋下。
+- 畫面和狀態用 `@MainActor` 明確標在主執行緒上，真的要並行的才用 `@concurrent` 或 actor 移出去。[Swift 6.2](https://swift.org/blog/swift-6.2-released/)
+- **不要把專案的預設隔離改成 MainActor。** 音訊回呼會跟著被當成主執行緒的程式，在音訊執行緒執行時就會當掉。
+- **一組工作裡有一個失敗就要馬上處理時，用 `for try await _ in group {}`。** `waitForAll()` 會等全部做完才丟出錯誤，通話中就看不到辨識失敗。（用小程式實測）
+- `@unchecked Sendable` 和 `nonisolated(unsafe)` 是最後手段，旁邊要註明為什麼安全。
+
+## 即時收音
+
+- **音訊回呼裡只複製資料並交出去。** 轉格式、辨識、更新畫面都在別處做，回呼慢了就會掉音。
+- **「成功」不代表有聲音。** 沒有系統錄音權限時不會報錯，只會收到無聲。所以要量音量，一直無聲就提示使用者檢查權限。（經驗談：[1](https://github.com/jluster96/vibescribe/issues/25)、[2](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
+- **聚合裝置要有真正的輸出裝置當主裝置**，只放 tap 會收到無聲。（[經驗談](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
+- **自己建的聚合裝置也會被列成輸入裝置。** 沒接麥克風時，系統會把它當成預設麥克風，`AVAudioEngine` 接著直接當掉。開麥克風前先排除它。沒裝過 tap 時，收尾也不要碰 `inputNode`。（實測當掉的是開麥克風；收尾是照同樣原因預防）
+- **交給音訊框架的回呼，要在 `@MainActor` 以外的地方建立**，否則在音訊執行緒執行時會當掉。
+- **macOS 27 起 `installTap` 已淘汰**，改用 `installAudioTap`。它會丟出錯誤，回呼收到的是唯讀的緩衝區。（只用記憶體裡的資料確認過複製結果相同，還沒用真的麥克風實測）
+- **格式用讀的，不要寫死。** 取樣率和聲道會隨耳機改變。
+- **收尾要成對**：停止、移除回呼、銷毀聚合裝置、銷毀 tap，中途失敗也一樣要收。[Apple](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
+- 要處理的情況：沒有麥克風、中途換耳機、LINE 中途關閉、使用者拒絕權限。
+
+## 語音辨識
+
+- 先用 `AssetInventory` 確認台灣國語模型已安裝，再開始。
+- 一個 `SpeechAnalyzer` 一次只能處理一路聲音，所以雙方各用一個。[Apple](https://developer.apple.com/documentation/speech/speechanalyzer)
+- 結束時要呼叫 finish，否則結果串流不會停，最後一句也可能收不到。
+
+## 權限和簽章
+
+- 系統錄音要在 Info.plist 放 `NSAudioCaptureUsageDescription`，麥克風放 `NSMicrophoneUsageDescription`。
+- **用固定的開發憑證簽章。** 系統用簽章認 App；沒簽或每次不同，權限視窗可能不出現，或一直重問。（[經驗談](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
+- **憑證在，簽章仍可能失敗**（`errSecInternalComponent`）：鑰匙圈還沒允許使用私鑰。在終端機執行一次打包腳本，按「永遠允許」。（實測）
+- **從 Finder 或 `open` 啟動 App。** 直接在終端機執行裡面的程式，權限可能算到終端機頭上。
+- 權限視窗一律由人來按，AI agent 不代按。
+
+## 畫面
+
+- **背景工作從 App 啟動時開始，不要綁在視窗的 `.task`。** 視窗可能沒被建立，工作就完全不會跑。（實測）
+
+## 隱私
+
+- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句都不進 log。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
+
+## 測試
+
+**前期先不寫新的測試**（2026-12-24 決定），改用實際執行來驗證。`Packages/CallCueCore/Tests/` 裡已有的留著。維護者決定開始寫時，再照下面做：
+
+- 新測試用 Swift Testing（`@Test`、`#expect`），同一規則的多種情況用參數化測試。[Apple](https://developer.apple.com/documentation/testing/parameterizedtesting)
+- 日期測試固定「今天」和時區，結果不能隨執行日期改變。
+- 收音無法只靠單元測試：先用合成語音跑通整條路，再打真實電話驗收。
+
+## 完成前
+
+1. 跑 `scripts/check.sh`：建置沒有警告、已有的測試沒壞、格式正確、`CallCueCore` 沒有引入不該用的框架。
+2. 實際打開 App 跑過改到的流程，包括拒絕權限和沒有裝置的情況。
+3. 有畫面時，確認深色模式、只用鍵盤、VoiceOver 都能操作。[Apple](https://developer.apple.com/documentation/accessibility/performing-accessibility-testing-for-your-app)
+4. 回報時分清楚「測過」和「還沒測」。
+
+App Store 上架、公證和隱私清單目前用不到；要給別人使用時再補。

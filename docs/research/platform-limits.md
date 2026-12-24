@@ -1,16 +1,18 @@
 # 系統限制與類似產品
 
-2026-12-24 查證。「實測」是在這台 Mac 上跑過，「文件」是官方資料的說法，其他另外註明。
+2026-12-24 查證。「實測」是在測試用的 Mac 上跑過，「文件」是官方資料的說法，其他另外註明。
 
 ## 通話聲音
 
 - **iOS 不提供其他 App 的通話聲音**，包括一般電話和 LINE；Apple 工程師在論壇明確回答不行。[Apple 論壇](https://developer.apple.com/forums/thread/841340)
 - **macOS 14.2 以上可以擷取其他 App 的輸出聲音**（Core Audio tap），使用者自己的聲音另外從麥克風收。第一次使用時，系統會要求授權。[Apple 文件](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
 - **LINE 桌面版 9.10.1 有獨立的通話程式** `jp.naver.line.mac.LineCall`，系統會公開它有沒有在用麥克風（實測）。目前只看過沒通話時的狀態是「未使用」，還沒看過通話時的變化。
+- **擷取其他 App 的聲音並即時轉文字可行**（實測）：用 `afplay` 播放合成語音，CallCue 收到聲音並轉成台灣國語，約定的日期、時間、地點都正確，只漏了開頭的「喂」。
+- **沒有系統錄音權限時不會報錯，只會收到無聲**（實測）。
 
 ## 語音辨識和本地模型
 
-- 這台 Mac（Mac mini M4、24 GB、macOS 27.0.1、Xcode 26.2）已裝好台灣國語 `zh_TW` 的語音辨識模型，也能用 Apple 的本地模型（實測）。
+- 測試用的 Mac（Mac mini M4、24 GB、macOS 27.0.1，測試當時是 Xcode 26.2）已裝好台灣國語 `zh_TW` 的語音辨識模型，也能用 Apple 的本地模型（實測）。
 - 判斷準確度見[實驗結果](../../experiments/plan-detection/)。
 
 ## 動態島

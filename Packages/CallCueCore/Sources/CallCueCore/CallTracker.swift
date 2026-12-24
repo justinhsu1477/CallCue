@@ -1,0 +1,74 @@
+/// Whether the calling app is currently using the microphone and playing audio.
+public struct CallActivity: Equatable, Sendable {
+    public var usesMicrophone: Bool
+    public var playsAudio: Bool
+
+    public init(usesMicrophone: Bool, playsAudio: Bool) {
+        self.usesMicrophone = usesMicrophone
+        self.playsAudio = playsAudio
+    }
+
+    public static let none = CallActivity(usesMicrophone: false, playsAudio: false)
+}
+
+/// Turns periodic activity samples into the start and end of a call.
+///
+/// A call starts when the microphone comes on, so an incoming ringtone does not count. It ends only
+/// after both directions have been quiet for `endGrace`, so muting the microphone does not end it.
+public struct CallTracker: Sendable {
+    public enum Phase: Equatable, Sendable {
+        case idle
+        case countdown(startedAt: Duration)
+        case listening
+        /// The user chose to keep CallCue out of this call.
+        case skipped
+    }
+
+    public enum Event: Equatable, Sendable {
+        case callDetected
+        case listeningStarted
+        case callEnded(wasListening: Bool)
+    }
+
+    public private(set) var phase: Phase = .idle
+
+    private let countdown: Duration
+    private let endGrace: Duration
+    private var lastActive: Duration = .zero
+
+    public init(countdown: Duration = .seconds(3), endGrace: Duration = .seconds(2)) {
+        self.countdown = countdown
+        self.endGrace = endGrace
+    }
+
+    /// - Parameter now: Time on any monotonic clock, consistent between calls.
+    public mutating func update(_ activity: CallActivity, now: Duration) -> Event? {
+        if activity.usesMicrophone || activity.playsAudio {
+            lastActive = now
+        }
+
+        if phase == .idle {
+            guard activity.usesMicrophone else { return nil }
+            phase = .countdown(startedAt: now)
+            return .callDetected
+        }
+
+        if now - lastActive >= endGrace {
+            let wasListening = phase == .listening
+            phase = .idle
+            return .callEnded(wasListening: wasListening)
+        }
+
+        if case .countdown(let startedAt) = phase, now - startedAt >= countdown {
+            phase = .listening
+            return .listeningStarted
+        }
+        return nil
+    }
+
+    /// Keeps CallCue out of the current call, whether it is counting down or already listening.
+    public mutating func skipCurrentCall() {
+        guard phase != .idle else { return }
+        phase = .skipped
+    }
+}
