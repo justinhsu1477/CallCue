@@ -68,7 +68,7 @@ Each stage has to meet its bar before the next one starts.
 
 ## Requirements
 
-- Mac: macOS 27, Xcode 27.3 or later, LINE for Mac, and a headset with a microphone (the Mac mini has no built-in one)
+- Mac: macOS 27, Xcode 27.3 or later, LINE for Mac, and a headset with a microphone (some Macs, such as the Mac mini, have no built-in microphone)
 - iPhone (stage 3 only): iOS 27 and a model with the Dynamic Island
 
 ## Build and check
@@ -88,7 +88,7 @@ Everything except this README is written in Traditional Chinese.
 - [GLOSSARY.md](GLOSSARY.md): terms used throughout the project
 - [docs/adr/](docs/adr/): key decisions and the reasons behind them
 - [docs/architecture.md](docs/architecture.md): where code goes and which way dependencies point
-- [docs/working-with-ai.md](docs/working-with-ai.md): how the owner asks AI agents for work and accepts it
+- [docs/working-with-ai.md](docs/working-with-ai.md): how to request, review and accept work done by AI agents
 - [docs/engineering.md](docs/engineering.md): engineering rules for the Swift code, with sources
 - [docs/research/platform-limits.md](docs/research/platform-limits.md): platform limits, similar products, and what hasn't been tested yet
 - [experiments/plan-detection/](experiments/plan-detection/): an accuracy experiment using synthetic speech

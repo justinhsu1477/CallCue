@@ -4,7 +4,7 @@
 
 ## 動手前
 
-- **先對 SDK，再對文件。** 線上文件和這台的 Xcode 版本可能不同。用 `xcrun --show-sdk-path` 找到 SDK，搜尋 `.swiftinterface` 或標頭檔確認。
+- **先對 SDK，再對文件。** 線上文件和安裝的 Xcode 版本可能不同。用 `xcrun --show-sdk-path` 找到 SDK，搜尋 `.swiftinterface` 或標頭檔確認。
 - **`AnalyzerInputConverter` 在 Xcode 27.3 的 SDK 裡已經有了**（macOS 27 以上），可以把聲音轉成辨識要的格式。目前還是用自己寫的 `SpeechFormatConverter`，還沒換、也還沒實測。
 - **只要最少的權限**，並在 Info.plist 用白話寫清楚用途。
 
@@ -42,9 +42,9 @@
 
 - 系統錄音要在 Info.plist 放 `NSAudioCaptureUsageDescription`，麥克風放 `NSMicrophoneUsageDescription`。
 - **用固定的開發憑證簽章。** 系統用簽章認 App；沒簽或每次不同，權限視窗可能不出現，或一直重問。（[經驗談](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
-- **憑證在，簽章仍可能失敗**（`errSecInternalComponent`）：鑰匙圈還沒允許使用私鑰。由使用者在終端機執行一次打包腳本，按「永遠允許」。（實測）
+- **憑證在，簽章仍可能失敗**（`errSecInternalComponent`）：鑰匙圈還沒允許使用私鑰。在終端機執行一次打包腳本，按「永遠允許」。（實測）
 - **從 Finder 或 `open` 啟動 App。** 直接在終端機執行裡面的程式，權限可能算到終端機頭上。
-- 權限視窗一律由使用者自己按。
+- 權限視窗一律由人來按，AI agent 不代按。
 
 ## 畫面
 
@@ -56,7 +56,7 @@
 
 ## 測試
 
-**前期先不寫新的測試**（使用者 2026-12-24 決定），改用實際執行來驗證。`Packages/CallCueCore/Tests/` 裡已有的留著。使用者說要開始寫時，再照下面做：
+**前期先不寫新的測試**（2026-12-24 決定），改用實際執行來驗證。`Packages/CallCueCore/Tests/` 裡已有的留著。維護者決定開始寫時，再照下面做：
 
 - 新測試用 Swift Testing（`@Test`、`#expect`），同一規則的多種情況用參數化測試。[Apple](https://developer.apple.com/documentation/testing/parameterizedtesting)
 - 日期測試固定「今天」和時區，結果不能隨執行日期改變。

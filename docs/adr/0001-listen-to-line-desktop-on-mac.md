@@ -4,7 +4,7 @@ status: accepted
 
 # 在 Mac 上聽 LINE 桌面版的通話
 
-使用者原本想要的是「拿 iPhone 講電話，動態島跳出建議」，但 iOS 不讓 App 取得其他 App 或一般電話的通話聲音。macOS 有公開功能可以擷取其他 App 的聲音，所以改成在 Mac 上用 LINE 桌面版講電話，由 CallCue 在旁邊聽；使用者同意這樣改。
+原本的構想是「拿 iPhone 講電話，動態島跳出建議」，但 iOS 不讓 App 取得其他 App 或一般電話的通話聲音。macOS 有公開功能可以擷取其他 App 的聲音，所以改成在 Mac 上用 LINE 桌面版講電話，由 CallCue 在旁邊聽。
 
 ## 考慮過的做法
 
