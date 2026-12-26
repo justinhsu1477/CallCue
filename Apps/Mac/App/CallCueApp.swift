@@ -14,19 +14,24 @@ struct CallCueApp: App {
         .restorationBehavior(.disabled)
 
         MenuBarExtra {
-            MenuBarView(desk: delegate.desk)
+            MenuBarView(monitor: delegate.monitor, desk: delegate.desk)
         } label: {
             let count = delegate.desk.pending.suggestions.count
-            Image(systemName: "calendar.badge.plus")
-                .accessibilityLabel("CallCue，\(count) 個待處理的建議")
+            // The window may be hidden behind LINE, so the menu bar also shows a call.
+            if let status = delegate.monitor.activeStatus {
+                Image(systemName: status.symbol).accessibilityLabel("CallCue，\(status.text)")
+            } else {
+                Image(systemName: "calendar.badge.plus")
+                    .accessibilityLabel("CallCue，\(count) 個待處理的建議")
+            }
             if count > 0 { Text("\(count)") }
         }
         .menuBarExtraStyle(.window)
     }
 }
 
-/// Owns the monitor and the desk so that watching for calls depends on the app running, not on a window
-/// appearing.
+/// Owns the monitor and the desk so that watching for calls depends on the app running, not on a
+/// window appearing.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let monitor: CallMonitor
@@ -36,10 +41,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         monitor = CallMonitor(source: selfTest?.source ?? .line)
+        let isTest = selfTest != nil || sampleTest != nil
+        let store = SuggestionStore(folder: isTest ? nil : SuggestionStore.userFolder)
+        guard store.claim() else {
+            NSRunningApplication.runningApplications(
+                withBundleIdentifier: Bundle.main.bundleIdentifier ?? ""
+            ).first { $0 != .current }?.activate()
+            exit(0)
+        }
         let calendar = CalendarWriter()
         desk = SuggestionDesk(
-            findPlans: PlanDetector().plans(in:),
-            calendar: .init(request: calendar.requestAccess, add: calendar.add))
+            findPlans: PlanDetector().plans(in:on:),
+            calendar: .init(request: calendar.requestAccess, add: calendar.add), store: store)
         super.init()
     }
 

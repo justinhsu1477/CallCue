@@ -3,7 +3,7 @@ import CallCueCore
 
 /// Runs every sample conversation through the open app and prints the suggestions.
 ///
-/// It never listens and never adds an event. Everything it prints about a call was invented.
+/// It never listens, never adds an event and never touches the user's pending list. Everything it prints about a call was invented.
 struct SampleTest {
     /// Expects `--sample-test`. Returns nil when the flag is absent.
     init?(arguments: [String]) {
@@ -12,8 +12,6 @@ struct SampleTest {
 
     @MainActor
     func run(_ desk: SuggestionDesk) async {
-        let samples = desk.pending.suggestions.filter { $0.sampleID != nil }
-        print("pending samples from the last launch = \(samples.count)")
         for sample in SampleCall.all {
             desk.review(sample)
             while case .finding = desk.reviews[sample.id] {
@@ -36,9 +34,8 @@ struct SampleTest {
             time.hours.map { PlanTime.label(hour: $0, minute: time.minute) }
                 .joined(separator: " or ")
         }
-        print(
-            plan.title, "|", plan.day.formatted(date: .numeric, time: .omitted), "|",
-            terminator: " ")
+        let days = plan.days.map { "\($0.year)-\($0.month)-\($0.day)" }
+        print(plan.title, "|", days.joined(separator: " or "), "|", terminator: " ")
         print(time ?? "all day", "|", plan.place ?? "no place", "|", plan.quote)
     }
 }

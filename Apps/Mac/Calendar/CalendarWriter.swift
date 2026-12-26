@@ -17,17 +17,19 @@ final class CalendarWriter {
         guard let calendar = store.defaultCalendarForNewEvents else {
             throw CalendarError.noCalendar
         }
+        guard !plan.needsChoice else { throw CalendarError.notSaved }
         let event = EKEvent(eventStore: store)
         event.calendar = calendar
         event.title = plan.title
         event.location = plan.place
-        if let start = plan.start(calendar: .current) {
+        if let start = plan.start() {
             event.startDate = start
             event.endDate = start.addingTimeInterval(Plan.defaultDuration)
         } else {
+            let day = plan.day?.date()
             event.isAllDay = true
-            event.startDate = plan.day
-            event.endDate = plan.day
+            event.startDate = day
+            event.endDate = day
         }
         do {
             try store.save(event, span: .thisEvent)

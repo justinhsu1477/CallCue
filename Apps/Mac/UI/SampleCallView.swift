@@ -40,7 +40,7 @@ struct SampleCallView: View {
                 .labelStyle(.titleAndIcon)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(isFinding)
+            .disabled(!desk.canReview(sample))
             .help("把這段對話當成剛掛斷的通話，找出裡面的約定")
         }
     }
@@ -120,8 +120,8 @@ private struct ReviewView: View {
         }
     }
 
-    /// The pending list knows which time the user picked.
+    /// The pending list knows which day and time the user picked.
     private func current(_ suggestion: Suggestion) -> Suggestion {
-        desk.pending.suggestions.first { $0.id == suggestion.id } ?? suggestion
+        desk.pending[suggestion.id] ?? suggestion
     }
 }

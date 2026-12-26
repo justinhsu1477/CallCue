@@ -14,6 +14,7 @@ struct SuggestionCard: View {
             DayTile(day: plan.day)
             VStack(alignment: .leading, spacing: 8) {
                 details
+                if plan.days.count > 1, !isSettled { dayChoice }
                 if let time = plan.time, time.isUnclear, !isSettled {
                     timeChoice(time)
                 }
@@ -58,28 +59,52 @@ struct SuggestionCard: View {
     }
 
     private var when: String {
-        let day = plan.day.formatted(
-            .dateTime.month().day().weekday(.abbreviated).locale(Locale(identifier: "zh_TW")))
+        let day = plan.day?.label ?? "日期不確定"
         guard let time = plan.time else { return "\(day) 整天" }
         guard let hour = time.hour else { return "\(day) 時段不確定" }
         return "\(day) \(PlanTime.label(hour: hour, minute: time.minute))"
     }
 
+    private var dayChoice: some View {
+        choice("通話中提到不同的日子，請選講好的那天") {
+            Picker("日期", selection: chosenDay) {
+                ForEach(plan.days, id: \.self) { day in
+                    Text(day.label).tag(PlanDay?.some(day))
+                }
+            }
+            .pickerStyle(.radioGroup)
+        }
+    }
+
     /// Provisional: how to read "七點" is still an open question in the README.
     private func timeChoice(_ time: PlanTime) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("通話中沒說清楚是哪個時段，請選一個", systemImage: "questionmark.circle.fill")
-                .font(.callout)
-                .foregroundStyle(.orange)
+        choice("通話中沒說清楚是哪個時段，請選一個") {
             Picker("時段", selection: chosenHour) {
                 ForEach(time.hours, id: \.self) { hour in
                     Text(PlanTime.label(hour: hour, minute: time.minute)).tag(Int?.some(hour))
                 }
             }
             .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .disabled(progress == .adding)
+        }
+    }
+
+    private func choice(_ question: String, picker: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(question, systemImage: "questionmark.circle.fill")
+                .font(.callout)
+                .foregroundStyle(.orange)
+            picker()
+                .labelsHidden()
+                .fixedSize()
+                .disabled(progress == .adding)
+        }
+    }
+
+    private var chosenDay: Binding<PlanDay?> {
+        Binding {
+            plan.day
+        } set: { day in
+            if let day { desk.choose(day, for: suggestion.id) }
         }
     }
 
@@ -87,7 +112,7 @@ struct SuggestionCard: View {
         Binding {
             plan.time?.hour
         } set: { hour in
-            if let hour { desk.chooseHour(hour, for: suggestion.id) }
+            if let hour { desk.choose(hour: hour, for: suggestion.id) }
         }
     }
 
@@ -107,7 +132,7 @@ struct SuggestionCard: View {
                     .accessibilityLabel("忽略\(plan.title)")
                 Button("加入") { desk.add(suggestion.id) }
                     .buttonStyle(.borderedProminent)
-                    .disabled(plan.needsTimeChoice)
+                    .disabled(plan.needsChoice)
                     .accessibilityLabel("加入\(plan.title)")
             }
             .disabled(progress == .adding)
@@ -115,18 +140,31 @@ struct SuggestionCard: View {
     }
 }
 
+extension PlanDay {
+    /// "1月1日 週五", always in the Gregorian calendar, whatever the Mac is set to show.
+    fileprivate var label: String {
+        // Noon exists on every day in every time zone.
+        guard let noon = date(hour: 12) else { return "" }
+        var style = Date.FormatStyle.dateTime.month().day().weekday(.abbreviated)
+            .locale(Locale(identifier: "zh_TW"))
+        style.calendar = Self.calendar()
+        return noon.formatted(style)
+    }
+}
+
 private struct DayTile: View {
-    let day: Date
+    /// Nil while the user has not picked the day.
+    let day: PlanDay?
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(day, format: .dateTime.month().locale(Locale(identifier: "zh_TW")))
+            Text(day.map { "\($0.month)月" } ?? "日期")
                 .font(.caption.bold())
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 3)
                 .background(.red)
-            Text(day, format: .dateTime.day(.defaultDigits).locale(Locale(identifier: "en_US")))
+            Text(day.map { "\($0.day)" } ?? "?")
                 .font(.title2.bold())
                 .padding(.vertical, 5)
         }

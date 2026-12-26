@@ -1,59 +1,46 @@
 import Foundation
 
-/// Finds the day spoken in Taiwanese Mandarin, such as "下禮拜三" or "一月三號".
-///
-/// When several days are mentioned the last one counts, because a plan that moves during the call
-/// ends on the day named last. Days that have passed do not count.
-public struct SpokenDate: Equatable, Sendable {
-    /// Midnight at the start of the day.
-    public let day: Date
-    /// Where the words end, so a period such as "晚上" right after them can be read too.
-    let end: String.Index
+/// A day named in Taiwanese Mandarin, such as "下禮拜三" or "一月三號".
+struct SpokenDate {
+    /// Nil when the words name a day that has passed, does not exist or cannot be worked out.
+    /// Showing no day is better than showing a wrong one.
+    let day: PlanDay?
+    /// The words that name the day. In "今晚" only "今", because "晚" belongs to the time.
+    let range: Range<String.Index>
 
-    public init?(in text: String, today: Date, calendar: Calendar) {
-        let today = calendar.startOfDay(for: today)
+    /// Every day named in a line, in the order spoken.
+    static func all(in text: String, today: PlanDay) -> [SpokenDate] {
         let found =
-            Self.relativeDays(in: text, today: today, calendar: calendar)
-            + Self.weekdays(in: text, today: today, calendar: calendar)
-            + Self.monthDays(in: text, today: today, calendar: calendar)
-        let last = found.filter { $0.day >= today }.max { $0.end < $1.end }
-        guard let last else { return nil }
-        self = last
+            relativeDays(in: text, today: today) + weekdays(in: text, today: today)
+            + monthDays(in: text, today: today)
+        return found.sorted { $0.range.lowerBound < $1.range.lowerBound }
     }
 
-    private init(day: Date, end: String.Index) {
-        self.day = day
-        self.end = end
-    }
-
-    private static func relativeDays(
-        in text: String, today: Date, calendar: Calendar
-    ) -> [SpokenDate] {
-        text.matches(of: /大後天|後天|明天|明早|明晚|今天|今晚/).compactMap { match in
+    private static func relativeDays(in text: String, today: PlanDay) -> [SpokenDate] {
+        text.matches(of: /大後天|後天|明天|明(?=[早晚])|今天|今(?=[早晚])/).map { match in
             let offset =
                 switch match.output {
                 case "大後天": 3
                 case "後天": 2
-                case "明天", "明早", "明晚": 1
+                case "明天", "明": 1
                 default: 0
                 }
-            // "今晚" also says when, so its period is left for the time to read.
-            let end =
-                match.output.hasSuffix("天")
-                ? match.range.upperBound : text.index(before: match.range.upperBound)
-            return calendar.date(byAdding: .day, value: offset, to: today)
-                .map { SpokenDate(day: $0, end: end) }
+            return SpokenDate(day: today.adding(days: offset), range: match.range)
         }
     }
 
-    private static func weekdays(
-        in text: String, today: Date, calendar: Calendar
-    ) -> [SpokenDate] {
-        let pattern = /(上+|下+|這)?個?(?:禮拜|星期|週|周)([一二三四五六日天1-6])/
+    private static func weekdays(in text: String, today: PlanDay) -> [SpokenDate] {
+        // "下週三點" is next week at three, and "一個禮拜五天" is a number of days.
+        let pattern = /(上+|下+|這)?個?(?:禮拜|星期|週|周)([一二三四五六日天1-6])(?![點点天次個:])/
         return text.matches(of: pattern).compactMap { match in
-            guard let weekday = Self.weekday(match.output.2) else { return nil }
+            guard let weekday = weekday(match.output.2) else { return nil }
+            // "每個禮拜三" and "下個月第一個禮拜三" are not simply the next Wednesday.
+            let before = text[..<match.range.lowerBound]
+            guard before.firstMatch(of: /(?:每|第[一二三四五1-5]|月的?)個?$/) == nil else {
+                return SpokenDate(day: nil, range: match.range)
+            }
             // Weeks start on Monday, so "下禮拜天" is the Sunday at the end of next week.
-            let current = (calendar.component(.weekday, from: today) + 5) % 7
+            let current = today.weekday
             let offset =
                 switch match.output.1 {
                 // On a Sunday, "這禮拜六" is the coming one, not yesterday.
@@ -64,32 +51,66 @@ public struct SpokenDate: Equatable, Sendable {
                 // Without a prefix it is the next such day. Today would be called "今天".
                 case nil: weekday > current ? weekday - current : weekday - current + 7
                 }
-            return calendar.date(byAdding: .day, value: offset, to: today)
-                .map { SpokenDate(day: $0, end: match.range.upperBound) }
+            return SpokenDate(
+                day: offset < 0 ? nil : today.adding(days: offset), range: match.range)
         }
     }
 
-    private static func monthDays(
-        in text: String, today: Date, calendar: Calendar
-    ) -> [SpokenDate] {
+    private static func monthDays(in text: String, today: PlanDay) -> [SpokenDate] {
         // "三號出口" and "二號線" are places, not days.
         let pattern =
-            /(?:(下個月|下月)|([0-9]{1,2}|[一二三四五六七八九十]{1,2})月)?的?([0-9]{1,2}|[一二三四五六七八九十]{1,3})[號号日](?!出口|線|月台|門|店|館|樓|桌|房|公園)/
+            /(?:(前年|去年|今年|明年|後年|[0-9]{4}年)的?)?(?:(上+|下+|這)個?月的?|([0-9]{1,2}|[一二三四五六七八九十]{1,2})月)?([0-9]{1,2}|[一二三四五六七八九十]{1,3})[號号日](?!出口|線|月台|門|店|館|樓|桌|房|公園)/
         return text.matches(of: pattern).compactMap { match in
-            guard let day = SpokenNumber.value(match.output.3), (1...31).contains(day)
+            guard let number = SpokenNumber.value(match.output.4), (1...31).contains(number)
             else { return nil }
-            var parts = DateComponents(day: day)
-            if let spokenMonth = match.output.2 {
-                guard let month = SpokenNumber.value(spokenMonth), (1...12).contains(month)
-                else { return nil }
-                parts.month = month
+            let day: PlanDay?
+            if let prefix = match.output.2 {
+                let months =
+                    prefix == "這" ? 0 : prefix.hasPrefix("上") ? -prefix.count : prefix.count
+                day = today.inMonth(offset: months, day: number)
+            } else if let spokenMonth = match.output.3 {
+                let month = SpokenNumber.value(spokenMonth) ?? 0
+                if let year = match.output.1 {
+                    day = PlanDay(
+                        year: Self.year(year, today: today), month: month, day: number)
+                } else {
+                    day = nearest(
+                        [-1, 0, 1].map {
+                            PlanDay(year: today.year + $0, month: month, day: number)
+                        }, today: today, recent: 60)
+                }
+            } else {
+                day = nearest(
+                    [-1, 0, 1].map { today.inMonth(offset: $0, day: number) }, today: today,
+                    recent: 0)
             }
-            let nextMonth = calendar.dateInterval(of: .month, for: today)?.end
-            let start = match.output.1 == nil ? today : nextMonth ?? today
-            // Looks from just before the start, so that the first day itself can match.
-            return calendar.nextDate(
-                after: start.addingTimeInterval(-1), matching: parts, matchingPolicy: .strict
-            ).map { SpokenDate(day: $0, end: match.range.upperBound) }
+            return SpokenDate(
+                day: day.flatMap { $0 < today ? nil : $0 }, range: match.range)
+        }
+    }
+
+    /// Picks the coming day, unless the words may well mean one just past. On 24 December,
+    /// "十二月二十號" was four days ago, not a plan for next year.
+    ///
+    /// - Parameters:
+    ///   - days: The day in the last, this and the next year or month.
+    ///   - recent: How many days back the last one still competes with one later this year.
+    private static func nearest(_ days: [PlanDay?], today: PlanDay, recent: Int) -> PlanDay? {
+        if let current = days[1], current >= today {
+            return days[0].map { $0.days(until: today) <= recent } ?? false ? nil : current
+        }
+        guard let next = days[2], let previous = days[1] ?? days[0] else { return days[2] }
+        return previous.days(until: today) < today.days(until: next) ? nil : next
+    }
+
+    private static func year(_ text: Substring, today: PlanDay) -> Int {
+        switch text {
+        case "前年": today.year - 2
+        case "去年": today.year - 1
+        case "今年": today.year
+        case "明年": today.year + 1
+        case "後年": today.year + 2
+        default: Int(text.dropLast()) ?? 0
         }
     }
 

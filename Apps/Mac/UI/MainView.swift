@@ -27,13 +27,20 @@ struct MainView: View {
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
-            switch page ?? .call {
-            case .call:
-                CallView(monitor: monitor).navigationTitle("通話")
-            case .pending:
-                PendingView(desk: desk)
-            case .sample(let sample):
-                SampleCallView(sample: sample, desk: desk).id(sample.id)
+            VStack(spacing: 0) {
+                // Outside the switch, so that no page can leave out a call in progress.
+                if monitor.activeStatus != nil || (page ?? .call) == .call {
+                    CallStatusBar(monitor: monitor).padding()
+                    Divider()
+                }
+                switch page ?? .call {
+                case .call:
+                    CallView(monitor: monitor).navigationTitle("通話")
+                case .pending:
+                    PendingView(desk: desk)
+                case .sample(let sample):
+                    SampleCallView(sample: sample, desk: desk).id(sample.id)
+                }
             }
         }
         .frame(minWidth: 720, minHeight: 480)
@@ -67,7 +74,15 @@ private struct PendingCards: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let problem = desk.problem {
+            if let problem = desk.loadProblem {
+                HStack(alignment: .firstTextBaseline) {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                    Spacer()
+                    Button("知道了") { desk.dismissLoadProblem() }
+                }
+                .font(.callout)
+            }
+            if let problem = desk.saveProblem {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.callout)
             }
             if let title = desk.lastAddedTitle {
@@ -84,11 +99,16 @@ private struct PendingCards: View {
 }
 
 struct MenuBarView: View {
+    let monitor: CallMonitor
     let desk: SuggestionDesk
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if monitor.activeStatus != nil {
+                CallStatusBar(monitor: monitor)
+                Divider()
+            }
             Text("待處理").font(.headline)
             if desk.pending.suggestions.isEmpty {
                 Text("沒有待處理的建議").foregroundStyle(.secondary)

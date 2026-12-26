@@ -22,7 +22,7 @@ public struct PendingList: Codable, Sendable {
 
     public mutating func add(_ suggestion: Suggestion) {
         suggestions.append(suggestion)
-        suggestions.sort { $0.plan.day < $1.plan.day }
+        suggestions.sort { $0.plan.days[0] < $1.plan.days[0] }
     }
 
     public mutating func remove(_ id: Suggestion.ID) {
@@ -34,12 +34,21 @@ public struct PendingList: Codable, Sendable {
         suggestions.removeAll { $0.sampleID == sampleID }
     }
 
-    public mutating func removePassed(now: Date, calendar: Calendar) {
-        suggestions.removeAll { $0.plan.hasPassed(now: now, calendar: calendar) }
+    public mutating func removePassed(today: PlanDay) {
+        suggestions.removeAll { $0.plan.hasPassed(today: today) }
     }
 
-    public mutating func chooseHour(_ hour: Int, for id: Suggestion.ID) {
+    public mutating func choose(_ day: PlanDay, for id: Suggestion.ID) {
         guard let index = suggestions.firstIndex(where: { $0.id == id }) else { return }
-        suggestions[index].plan.time?.choose(hour: hour)
+        suggestions[index].plan.choose(day)
+    }
+
+    public mutating func choose(hour: Int, for id: Suggestion.ID) {
+        guard let index = suggestions.firstIndex(where: { $0.id == id }) else { return }
+        suggestions[index].plan.choose(hour: hour)
+    }
+
+    public subscript(id: Suggestion.ID) -> Suggestion? {
+        suggestions.first { $0.id == id }
     }
 }

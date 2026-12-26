@@ -17,7 +17,8 @@ struct PlanDetector {
         final version. When you are unsure whether they agreed, list it.
         """
 
-    func plans(in transcript: CallCueCore.Transcript) async throws -> CallPlans {
+    /// - Parameter today: The day of the call, which "明天" counts from.
+    func plans(in transcript: CallCueCore.Transcript, on today: PlanDay) async throws -> CallPlans {
         let model = SystemLanguageModel.default
         if case .unavailable(let reason) = model.availability {
             throw PlanDetectionError(reason)
@@ -49,7 +50,7 @@ struct PlanDetector {
             FoundPlan(
                 title: $0.title, place: $0.place, lines: ($0.firstLine - 1)...($0.lastLine - 1))
         }
-        return CallPlans(found, in: transcript, today: .now, calendar: .current)
+        return CallPlans(found, in: transcript, today: today)
     }
 }
 

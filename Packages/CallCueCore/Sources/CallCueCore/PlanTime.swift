@@ -37,58 +37,9 @@ public struct PlanTime: Codable, Hashable, Sendable {
         let clock = hour % 12 == 0 && hour > 0 ? 12 : hour % 12
         return "\(period) \(clock):\(minute < 10 ? "0" : "")\(minute)"
     }
-}
 
-extension PlanTime {
-    /// Finds the start time in a line. When several are mentioned, the last one counts, except that
-    /// "七點到九點" starts at seven.
-    ///
-    /// - Parameter dayPeriod: A period such as "晚上" spoken together with the day. It applies when
-    ///   the time itself has none.
-    init?(in text: String, dayPeriod: String?) {
-        // Without its weekday, "禮拜二十點" cannot be read as 20:00.
-        let text = text.replacing(/(禮拜|星期|週|周)[一二三四五六日天]/, with: "，")
-        let pattern =
-            /(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|早|晚)?(?:[，,、的約]|大概|大約|差不多)*([0-9]{1,2}|二十[一二三四]?|十[一二三四五六七八九]?|[零一二兩三四五六七八九])(?:[點点](半|一刻|三刻|(?:[0-9]{1,2}|[零一二三四五十]{1,3})分?)?|:([0-9]{2}))/
-        let matches = text.matches(of: pattern).filter { match in
-            // "早一點", "晚一點", "有一點" and "一點都不" are not times.
-            guard match.output.2 == "一", match.output.4 == nil else { return true }
-            let before = text[..<match.range.lowerBound].last
-            let after = text[match.range.upperBound...].first
-            return match.output.1 != "早" && match.output.1 != "晚"
-                && !(before.map { "有快慢差了多少大小好".contains($0) } ?? false)
-                && !(after.map { "都也點".contains($0) } ?? false)
-        }
-        guard var chosen = matches.last else { return nil }
-        if matches.count > 1 {
-            let previous = matches[matches.count - 2]
-            let between = text[previous.range.upperBound..<chosen.range.lowerBound]
-            if between == "到" || between == "至" { chosen = previous }
-        }
-
-        guard let spoken = SpokenNumber.value(chosen.output.2), (0...24).contains(spoken)
-        else { return nil }
-        let minute: Int? =
-            switch chosen.output.3 ?? chosen.output.4 {
-            case nil: 0
-            case .some("半"): 30
-            case .some("一刻"): 15
-            case .some("三刻"): 45
-            case .some(let words): SpokenNumber.value(words.last == "分" ? words.dropLast() : words)
-            }
-        guard let minute, (0..<60).contains(minute) else { return nil }
-        self.init(
-            hours: Self.hours(spoken, period: chosen.output.1.map(String.init) ?? dayPeriod),
-            minute: minute)
-    }
-
-    /// A period spoken right after the day, as in "禮拜五晚上".
-    static func period(at start: String.Index, in text: String) -> String? {
-        text[start...].prefixMatch(of: /的?(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))/)
-            .map { String($0.output.1) }
-    }
-
-    private static func hours(_ spoken: Int, period: String?) -> [Int] {
+    /// The hours that a spoken hour can mean, given a period such as "晚上".
+    static func hours(_ spoken: Int, period: String?) -> [Int] {
         guard (1...12).contains(spoken) else { return [spoken] }
         let morning = spoken % 12
         let afternoon = morning + 12
@@ -100,6 +51,74 @@ extension PlanTime {
             // "晚上十二點" is the midnight that ends the day. "晚上兩點" could be either day's.
             spoken == 12 ? [24] : spoken >= 5 ? [afternoon] : [morning, morning + 24]
         default: spoken == 12 ? [12, 24] : [morning, afternoon]
+        }
+    }
+}
+
+/// A clock time spoken in a line, before deciding which part of the day it means.
+struct SpokenTime {
+    /// As spoken, so 7 in "晚上七點".
+    let hour: Int
+    let minute: Int
+    /// "晚上" in "晚上七點".
+    let period: String?
+    /// A bare "一點" is far more often "a little", as in "便宜一點", than one o'clock.
+    let isDoubtful: Bool
+    let range: Range<String.Index>
+
+    /// Every start time in a line, in the order spoken. "七點到九點" starts at seven, so its nine
+    /// is left out.
+    static func all(in text: String, days: [SpokenDate]) -> [SpokenTime] {
+        let pattern =
+            /(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))?(?:[，,、的約]|大概|大約|差不多)*([0-9]{1,2}|二十[一二三四]?|十[一二三四五六七八九]?|[零一二兩三四五六七八九])(?:[點点](半|一刻|三刻|(?:[0-9]{1,2}|[零一二三四五十]{1,3})分?)?|:([0-9]{2}))/
+        var end: String.Index?
+        // Reads only the words between the days, so that "禮拜二十點" is not 20:00.
+        var starts = [text.startIndex]
+        var ends: [String.Index] = []
+        for day in days {
+            ends.append(max(day.range.lowerBound, starts.last!))
+            starts.append(max(day.range.upperBound, starts.last!))
+        }
+        ends.append(text.endIndex)
+        let matches = zip(starts, ends).flatMap { text[$0..<$1].matches(of: pattern) }
+        return matches.compactMap { match in
+            defer { end = match.range.upperBound }
+            if let end, text[end..<match.range.lowerBound].wholeMatch(of: /\s*[到至~～–—-]\s*/) != nil
+            {
+                return nil
+            }
+            let before = text[..<match.range.lowerBound].last
+            // "第二點" counts reasons, not hours.
+            guard before != "第" || match.output.1 != nil,
+                let hour = SpokenNumber.value(match.output.2), (0...24).contains(hour)
+            else { return nil }
+            let minute: Int? =
+                switch match.output.3 ?? match.output.4 {
+                case nil: 0
+                case .some("半"): 30
+                case .some("一刻"): 15
+                case .some("三刻"): 45
+                case .some(let words):
+                    SpokenNumber.value(words.last == "分" ? words.dropLast() : words)
+                }
+            guard let minute, (0..<60).contains(minute) else { return nil }
+
+            let isBareOne =
+                match.output.2 == "一" && match.output.3 == nil && match.output.4 == nil
+            let followsDay = days.contains { $0.range.upperBound == match.range.lowerBound }
+            if isBareOne, match.output.1 == nil {
+                let after = text[match.range.upperBound...].first
+                // Never a time: "早一點", "快一點", "靠近一點", "一點都不", "一點點".
+                if before.map({ "早晚有快慢差了多少大小好近遠宜貴高低輕重".contains($0) }) ?? false
+                    || after.map({ "都也點点".contains($0) }) ?? false
+                {
+                    return nil
+                }
+            }
+            return SpokenTime(
+                hour: hour, minute: minute, period: match.output.1.map(String.init),
+                isDoubtful: isBareOne && match.output.1 == nil && !followsDay,
+                range: match.range)
         }
     }
 }
