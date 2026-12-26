@@ -19,62 +19,133 @@ public struct Plan: Codable, Hashable, Sendable {
 
     /// Works out the day and time from what was said. Returns nil when the words name no day.
     ///
-    /// The day and the time are often in different lines, such as a question and its reply. Of
-    /// several times the last one counts, because that is what the two people settled on.
+    /// The day and the time are often in different lines, such as a question and its reply. A clear
+    /// change such as "改到禮拜天" counts. Otherwise the user picks among everything that was named.
     init?(_ found: FoundPlan, in transcript: Transcript, today: PlanDay) {
-        let lines = transcript.lines.indices.filter(found.lines.contains).map {
-            SpokenLine(transcript.lines[$0].text, today: today)
+        let spoken = transcript.lines.map {
+            SpokenLine($0.text, speaker: $0.speaker, today: today)
         }
-        guard let quoted = lines.last(where: { line in line.days.contains { $0.day != nil } })
-        else { return nil }
+        let range = found.lines.clamped(to: 0...max(spoken.count - 1, 0))
+        guard !spoken.isEmpty else { return nil }
+        let lines = Array(spoken[range])
+        let reply = range.upperBound + 1 < spoken.count ? spoken[range.upperBound + 1] : nil
+        let changes = PlanChange.all(in: lines, reply: reply, title: found.title)
+        let dayChange = changes.last(where: \.movesDay)
+
+        let days = Self.days(in: lines, change: dayChange)
+        guard !days.isEmpty else { return nil }
+        self.days = days
+        day = days.count == 1 ? days[0] : nil
+        let isFinal = { (line: SpokenLine) in
+            line.days.contains { $0.day.map(days.contains) ?? false }
+        }
+        let quoted =
+            dayChange.map { lines[$0.line] }.flatMap { isFinal($0) ? $0 : nil }
+            ?? lines.last(where: isFinal)
+        quote = quoted?.text ?? ""
         title = found.title
         // The model may join two places or answer with a time. Keeps only a place someone said.
         let places = [found.place[...]] + found.place.split { "，,、 ".contains($0) }
         place = places.first { place in
-            let words = SpokenLine(String(place), today: today)
+            let words = SpokenLine(String(place), speaker: .user, today: today)
             return !place.isEmpty && lines.contains { $0.text.contains(place) }
                 && words.days.isEmpty && words.times.isEmpty
         }.map(String.init)
-        quote = quoted.text
-        days = Set(lines.flatMap { $0.days.compactMap(\.day) }).sorted()
-        day = days.count == 1 ? days[0] : nil
-        time = Self.time(in: lines)
+        time = Self.time(in: lines, changes: changes)
     }
 
-    /// A time without a period takes the one spoken with the day, so "禮拜五晚上" answered by "好，七點"
-    /// is 19:00. Unless every period that could apply agrees, the user decides.
-    private static func time(in lines: [SpokenLine]) -> PlanTime? {
-        let all = lines.flatMap(\.times)
-        let certain = all.filter { !$0.isDoubtful }
-        guard let last = certain.last ?? all.last else { return nil }
-        if let period = last.period {
-            return PlanTime(hours: PlanTime.hours(last.hour, period: period), minute: last.minute)
+    private static func days(in lines: [SpokenLine], change: PlanChange?) -> [PlanDay] {
+        func named(after change: PlanChange?) -> [PlanDay] {
+            let mentions = lines.enumerated().flatMap { index, line in
+                line.days.filter { change?.isBefore($0.range, line: index) ?? true }
+            }
+            return Set(mentions.compactMap(\.day)).sorted()
         }
-        let dayPeriods = lines.flatMap { $0.dayPeriods(for: last.hour) }
-        let hourPeriods = all.filter { $0.hour == last.hour }.compactMap(\.period)
-        let readings = Set(
-            (dayPeriods + hourPeriods).map { PlanTime.hours(last.hour, period: $0) })
-        let agreed = dayPeriods.isEmpty || readings.count != 1 ? nil : readings.first
-        return PlanTime(
-            hours: agreed ?? PlanTime.hours(last.hour, period: nil), minute: last.minute)
+        guard let change else { return named(after: nil) }
+        let later = named(after: change)
+        // Moved to a day that cannot be worked out. The old day is certainly wrong.
+        guard let day = change.day else { return later }
+        // Another day named afterwards may move it once more.
+        return later == [day] ? [day] : named(after: nil)
+    }
+
+    private static func time(in lines: [SpokenLine], changes: [PlanChange]) -> PlanTime? {
+        var all = lines.enumerated().flatMap { index, line in
+            line.times.map { (line: index, time: $0) }
+        }
+        // "改到禮拜天中午" ends a "晚上七點" agreed before.
+        let periodChange = changes.last { $0.period != nil }
+        if let periodChange, let period = periodChange.period {
+            all.removeAll {
+                !periodChange.isBefore($0.time.range, line: $0.line)
+                    && $0.time.period.map { $0 != period } ?? false
+            }
+        }
+        if all.contains(where: { !$0.time.isDoubtful }) { all.removeAll(where: \.time.isDoubtful) }
+
+        // Named periods count from the last change that named one.
+        func periods(for hour: Int) -> [String] {
+            if let period = periodChange?.period { return [period] }
+            return lines.flatMap { line in
+                line.days.filter { $0.day != nil }.compactMap {
+                    line.period(after: $0.range.upperBound, for: hour)
+                }
+            }
+        }
+
+        /// A time without a period takes the one spoken with the day, so "禮拜五晚上" answered by
+        /// "好，七點" is 19:00. Unless every period that could apply agrees, both readings stay.
+        func readings(of time: SpokenTime, replacing old: [SpokenTime]) -> [ClockTime] {
+            var hours = PlanTime.hours(time.hour, period: time.period)
+            if time.period == nil {
+                let inherited = old.compactMap(\.period)
+                let named = periods(for: time.hour) + inherited
+                let sameHour = all.map(\.time).filter { $0.hour == time.hour }
+                let agreed = Set(
+                    (named + sameHour.compactMap(\.period)).map {
+                        PlanTime.hours(time.hour, period: $0)
+                    })
+                let isUsual = inherited.allSatisfy {
+                    PlanTime.isUsual(hour: time.hour, period: $0)
+                }
+                if !named.isEmpty, agreed.count == 1, isUsual { hours = agreed.first! }
+            }
+            return hours.map { ClockTime(hour: $0, minute: time.minute) }
+        }
+
+        if let change = changes.last(where: { $0.time != nil }), let time = change.time {
+            let later = all.filter { change.isBefore($0.time.range, line: $0.line) }.map(\.time)
+            if later.allSatisfy({ $0.hour == time.hour && $0.minute == time.minute }) {
+                let old = all.filter { !change.isBefore($0.time.range, line: $0.line) }.map(\.time)
+                // A period may be added when the new time is repeated: "改八點" and "好，晚上八點".
+                let last = later.last { $0.period != nil } ?? time
+                return PlanTime(readings(of: last, replacing: old))
+            }
+        }
+        // Of the same time spoken twice, the last one is the fuller answer.
+        var latest: [ClockTime: SpokenTime] = [:]
+        for (_, time) in all {
+            latest[ClockTime(hour: time.hour, minute: time.minute)] = time
+        }
+        return PlanTime(latest.values.flatMap { readings(of: $0, replacing: []) })
     }
 
     public mutating func choose(_ day: PlanDay) {
         if days.contains(day) { self.day = day }
     }
 
-    public mutating func choose(hour: Int) {
-        time?.choose(hour: hour)
+    public mutating func choose(_ clock: ClockTime) {
+        time?.choose(clock)
     }
 
     /// Whether the user still has to say which day or which reading of the time is right.
-    public var needsChoice: Bool { day == nil || time.map { $0.hour == nil } ?? false }
+    public var needsChoice: Bool { day == nil || time.map { $0.chosen == nil } ?? false }
 
     /// When the event starts, or nil for an all-day plan or while a choice is still open.
     public func start(timeZone: TimeZone = .current) -> Date? {
-        guard let day, let time, let hour = time.hour else { return nil }
-        return day.adding(days: hour / 24)
-            .date(hour: hour % 24, minute: time.minute, timeZone: timeZone)
+        guard let day, let clock = time?.chosen else { return nil }
+        return day.adding(days: clock.hour / 24)
+            .date(hour: clock.hour % 24, minute: clock.minute, timeZone: timeZone)
     }
 
     /// A plan stays on the pending list through its own day.
@@ -83,29 +154,10 @@ public struct Plan: Codable, Hashable, Sendable {
     }
 }
 
-/// A line of the transcript with the days and times named in it.
-private struct SpokenLine {
-    let text: String
-    let days: [SpokenDate]
-    let times: [SpokenTime]
-
-    init(_ text: String, today: PlanDay) {
-        self.text = text
-        days = SpokenDate.all(in: text, today: today)
-        times = SpokenTime.all(in: text, days: days)
-    }
-
-    /// Periods spoken right after a day, as in "禮拜五晚上". One that belongs to another hour does not
-    /// count: "禮拜五早上九點開會，七點吃飯" says nothing about seven.
-    func dayPeriods(for hour: Int) -> [String] {
-        days.filter { $0.day != nil }.compactMap { day in
-            let period = /的?(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))/
-            guard let match = text[day.range.upperBound...].prefixMatch(of: period) else {
-                return nil
-            }
-            let owner = times.first { $0.range.overlaps(match.range) }
-            return owner.map { $0.hour == hour } ?? true ? String(match.output.1) : nil
-        }
+extension PlanChange {
+    /// Whether words in a line come after this change, or are part of it.
+    fileprivate func isBefore(_ range: Range<String.Index>, line: Int) -> Bool {
+        line > self.line || line == self.line && range.lowerBound > start
     }
 }
 

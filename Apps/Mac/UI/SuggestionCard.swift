@@ -61,8 +61,8 @@ struct SuggestionCard: View {
     private var when: String {
         let day = plan.day?.label ?? "日期不確定"
         guard let time = plan.time else { return "\(day) 整天" }
-        guard let hour = time.hour else { return "\(day) 時段不確定" }
-        return "\(day) \(PlanTime.label(hour: hour, minute: time.minute))"
+        guard let clock = time.chosen else { return "\(day) 時間不確定" }
+        return "\(day) \(clock.label)"
     }
 
     private var dayChoice: some View {
@@ -78,13 +78,13 @@ struct SuggestionCard: View {
 
     /// Provisional: how to read "七點" is still an open question in the README.
     private func timeChoice(_ time: PlanTime) -> some View {
-        choice("通話中沒說清楚是哪個時段，請選一個") {
-            Picker("時段", selection: chosenHour) {
-                ForEach(time.hours, id: \.self) { hour in
-                    Text(PlanTime.label(hour: hour, minute: time.minute)).tag(Int?.some(hour))
+        choice("通話中沒說清楚是幾點，請選一個") {
+            Picker("時間", selection: chosenTime) {
+                ForEach(time.options, id: \.self) { clock in
+                    Text(clock.label).tag(ClockTime?.some(clock))
                 }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.radioGroup)
         }
     }
 
@@ -108,11 +108,11 @@ struct SuggestionCard: View {
         }
     }
 
-    private var chosenHour: Binding<Int?> {
+    private var chosenTime: Binding<ClockTime?> {
         Binding {
-            plan.time?.hour
-        } set: { hour in
-            if let hour { desk.choose(hour: hour, for: suggestion.id) }
+            plan.time?.chosen
+        } set: { clock in
+            if let clock { desk.choose(clock, for: suggestion.id) }
         }
     }
 

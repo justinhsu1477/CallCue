@@ -43,9 +43,9 @@ public struct PendingList: Codable, Sendable {
         suggestions[index].plan.choose(day)
     }
 
-    public mutating func choose(hour: Int, for id: Suggestion.ID) {
+    public mutating func choose(_ clock: ClockTime, for id: Suggestion.ID) {
         guard let index = suggestions.firstIndex(where: { $0.id == id }) else { return }
-        suggestions[index].plan.choose(hour: hour)
+        suggestions[index].plan.choose(clock)
     }
 
     public subscript(id: Suggestion.ID) -> Suggestion? {

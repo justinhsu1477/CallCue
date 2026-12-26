@@ -31,7 +31,7 @@ struct SampleTest {
 
     private func show(_ plan: Plan) {
         let time = plan.time.map { time in
-            time.hours.map { PlanTime.label(hour: $0, minute: time.minute) }
+            time.options.map(\.label)
                 .joined(separator: " or ")
         }
         let days = plan.days.map { "\($0.year)-\($0.month)-\($0.day)" }

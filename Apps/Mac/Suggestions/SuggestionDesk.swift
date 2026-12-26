@@ -116,9 +116,9 @@ final class SuggestionDesk {
         savePending()
     }
 
-    func choose(hour: Int, for id: Suggestion.ID) {
+    func choose(_ clock: ClockTime, for id: Suggestion.ID) {
         guard progress[id] != .adding else { return }
-        pending.choose(hour: hour, for: id)
+        pending.choose(clock, for: id)
         savePending()
     }
 
