@@ -131,7 +131,7 @@ private struct TranscriptView: View {
 }
 
 extension Speaker {
-    fileprivate var label: String {
+    var label: String {
         switch self {
         case .user: "你"
         case .other: "對方"

@@ -22,6 +22,8 @@
 	<true/>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>CallCue 需要聽到 LINE 通話中對方的聲音，才能轉成文字。聲音只在這台 Mac 上處理，不會存檔。</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>按下「加入」時，CallCue 會把約定寫進你的行事曆。它只能新增，看不到你原本的行程。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>CallCue 需要聽到你在通話中說的話，才能轉成文字。聲音只在這台 Mac 上處理，不會存檔。</string>
 </dict>
