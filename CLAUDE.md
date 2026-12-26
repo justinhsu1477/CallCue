@@ -21,6 +21,7 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 - 前期先不寫新的測試，用實際執行驗證。已有的測試由 `check.sh` 一起跑。
 - 打包：`./scripts/build-app.sh`，再用 `open .build/CallCue.app` 啟動。
 - 不靠真實通話測收音：用 `afplay` 播放合成語音，再用 `open -n -W --stdout <檔案> .build/CallCue.app --args --self-test <afplay 的 PID> <秒數>`。它只接受 `afplay`，也不會開麥克風。
+- 不用通話試約定和建議：`open -n -W --stdout <檔案> .build/CallCue.app --args --sample-test`。它跑完內建的範例對話並印出建議，不收音也不寫行事曆。
 - 用開發憑證簽章已經成功（`codesign --verify` 通過）。這個版本的權限視窗還沒實測，重新打包後會不會重問也還沒實測。
 
 ## 用 ADR 做決定

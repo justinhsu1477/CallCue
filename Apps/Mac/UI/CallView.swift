@@ -1,12 +1,58 @@
 import CallCueCore
 import SwiftUI
 
+/// What CallCue is doing about a call, with the button to keep it out.
+struct CallStatusBar: View {
+    let monitor: CallMonitor
+
+    var body: some View {
+        HStack {
+            Label(monitor.status.text, systemImage: monitor.status.symbol)
+                .font(.headline)
+            Spacer()
+            switch monitor.phase {
+            case .countdown, .listening:
+                Button("這通不要") { monitor.skipCurrentCall() }
+            case .idle, .skipped:
+                if monitor.session.isListening {
+                    Button("停止") { monitor.stopManually() }
+                } else {
+                    Button("手動開始") { monitor.startManually() }
+                }
+            }
+        }
+    }
+}
+
+extension CallMonitor {
+    typealias Status = (text: String, symbol: String)
+
+    fileprivate var status: Status {
+        if session.isListening { return ("正在聽", "waveform") }
+        return switch phase {
+        case .idle: ("等待 LINE 通話", "phone")
+        case .countdown: ("偵測到通話，3 秒後開始聽", "phone.badge.waveform")
+        case .listening: ("正在聽", "waveform")
+        case .skipped: ("這通不聽", "phone.down")
+        }
+    }
+
+    /// Set from the countdown until listening ends. Every page and the menu bar must show it,
+    /// because the user can only decline a call they know about (ADR-0003).
+    var activeStatus: Status? {
+        if session.isListening { return status }
+        return switch phase {
+        case .countdown, .listening: status
+        case .idle, .skipped: nil
+        }
+    }
+}
+
 struct CallView: View {
     let monitor: CallMonitor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            header
             if let problem = monitor.problem {
                 Label(problem, systemImage: "exclamationmark.triangle")
             }
@@ -22,34 +68,6 @@ struct CallView: View {
         }
         .padding()
         .frame(minWidth: 480, minHeight: 420)
-    }
-
-    private var header: some View {
-        HStack {
-            Label(status.text, systemImage: status.symbol)
-                .font(.headline)
-            Spacer()
-            switch monitor.phase {
-            case .countdown, .listening:
-                Button("這通不要") { monitor.skipCurrentCall() }
-            case .idle, .skipped:
-                if monitor.session.isListening {
-                    Button("停止") { monitor.stopManually() }
-                } else {
-                    Button("手動開始") { monitor.startManually() }
-                }
-            }
-        }
-    }
-
-    private var status: (text: String, symbol: String) {
-        if monitor.session.isListening { return ("正在聽", "waveform") }
-        return switch monitor.phase {
-        case .idle: ("等待 LINE 通話", "phone")
-        case .countdown: ("偵測到通話，3 秒後開始聽", "phone.badge.waveform")
-        case .listening: ("正在聽", "waveform")
-        case .skipped: ("這通不聽", "phone.down")
-        }
     }
 
     private var footer: some View {
@@ -131,7 +149,7 @@ private struct TranscriptView: View {
 }
 
 extension Speaker {
-    fileprivate var label: String {
+    var label: String {
         switch self {
         case .user: "你"
         case .other: "對方"

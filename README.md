@@ -41,7 +41,7 @@ Listening and plan detection both run on the Mac. Audio is never saved, and the 
 
 ## Three stages
 
-Each stage has to meet its bar before the next one starts.
+Each stage has to meet its bar before the next one starts. One exception: a preview of stage 2 may be built with synthetic conversations. It does not count toward either bar, and stage 1 still has to meet its own.
 
 | Stage | Goal | Done when |
 |---|---|---|
