@@ -33,8 +33,9 @@ final class CallMonitor {
     }
 
     private func checkForCall() {
+        let now = clock.now - startedAt
         do {
-            let event = tracker.update(try source.activity(), now: clock.now - startedAt)
+            let event = tracker.update(try source.activity(), now: now)
             // The user is in charge of this call. Skipping it keeps detection from starting again
             // after a manual stop, while its end is still noticed.
             if isManual { tracker.skipCurrentCall() }
@@ -42,6 +43,7 @@ final class CallMonitor {
             problem = nil
             if let event { handle(event) }
         } catch {
+            tracker.activityUnknown(now: now)
             problem = "無法偵測通話：\(error.localizedDescription)"
         }
     }
@@ -60,6 +62,8 @@ final class CallMonitor {
     func stopManually() {
         // A call may have begun since the last check. It has to be seen before manual mode ends.
         checkForCall()
+        tracker.skipAfterManualStop()
+        phase = tracker.phase
         isManual = false
         session.stop()
     }

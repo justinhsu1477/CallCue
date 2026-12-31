@@ -31,12 +31,16 @@
 - **macOS 27 起 `installTap` 已淘汰**，改用 `installAudioTap`。它會丟出錯誤，回呼收到的是唯讀的緩衝區。（只用記憶體裡的資料確認過複製結果相同，還沒用真的麥克風實測）
 - **格式用讀的，不要寫死。** 取樣率和聲道會隨耳機改變。
 - **收尾要成對**：停止、移除回呼、銷毀聚合裝置、銷毀 tap，中途失敗也一樣要收。[Apple](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
+- **換裝置時收音會停，但不會報錯。** `AVAudioEngine` 在取樣率或聲道改變時會自己停下（標頭檔寫明），聚合裝置則綁著開始時的輸出裝置。所以每半秒檢查一次預設裝置，也看聲音有沒有持續送來；變了就關掉重開，間隔逐次拉長到 4 秒，避免一直快速重開。（規則用假裝置測過，真的耳機還沒實測）
+- **`kAudioAggregateDeviceTapAutoStartKey` 設成 false。** 設成 true 時，要等 App 發出第一個聲音才開始送資料（標頭檔寫明），分不出是對方安靜還是裝置壞了。（設成 false 後用合成語音確認收得到聲音）
 - 要處理的情況：沒有麥克風、中途換耳機、LINE 中途關閉、使用者拒絕權限。
 
 ## 語音辨識
 
 - 先用 `AssetInventory` 確認台灣國語模型已安裝，再開始。
 - 一個 `SpeechAnalyzer` 一次只能處理一路聲音，所以雙方各用一個。[Apple](https://developer.apple.com/documentation/speech/speechanalyzer)
+- **每句的時間看第一個字，不看整段結果。** 結果的 `range` 會把前面的安靜也算進去，6.5 秒才講的話標成 1.6 秒，雙方的順序就會錯。改用 `audioTimeRange` 後誤差在 0.1 秒內。（用合成語音實測）
+- **雙方共用裝置蓋在聲音上的時間（host time）。** 中間有缺漏時，用 `bufferStartTime` 告訴辨識真正的開始時間。前後重疊的聲音不能送進去。[Apple](https://developer.apple.com/documentation/speech/analyzerinput/init(buffer:bufferstarttime:))
 - 結束時要呼叫 finish，否則結果串流不會停，最後一句也可能收不到。
 
 ## 存檔

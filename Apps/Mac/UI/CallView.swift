@@ -6,20 +6,49 @@ struct CallStatusBar: View {
     let monitor: CallMonitor
 
     var body: some View {
-        HStack {
-            Label(monitor.status.text, systemImage: monitor.status.symbol)
-                .font(.headline)
-            Spacer()
-            switch monitor.phase {
-            case .countdown, .listening:
-                Button("這通不要") { monitor.skipCurrentCall() }
-            case .idle, .skipped:
-                if monitor.session.isListening {
-                    Button("停止") { monitor.stopManually() }
-                } else {
-                    Button("手動開始") { monitor.startManually() }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(monitor.status.text, systemImage: monitor.status.symbol)
+                    .font(.headline)
+                Spacer()
+                switch monitor.phase {
+                case .countdown, .listening:
+                    Button("這通不要") { monitor.skipCurrentCall() }
+                case .idle, .skipped:
+                    if monitor.session.isListening {
+                        Button("停止") { monitor.stopManually() }
+                    } else {
+                        Button("手動開始") { monitor.startManually() }
+                    }
                 }
             }
+            // Here rather than on the call page, so that every page and the menu bar show it.
+            ForEach([Speaker.other, .user], id: \.self) { speaker in
+                if let message = monitor.session.message(about: speaker) {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
+extension ListeningSession {
+    /// What the user should know about a side that is not being heard.
+    fileprivate func message(about speaker: Speaker) -> String? {
+        guard let channel = channels[speaker] else { return nil }
+        if let problem = channel.problem {
+            return "\(speaker.label)的聲音停了。\(problem)"
+                + (isListening ? "CallCue 會自動重試，接上後繼續聽。" : "")
+        }
+        guard channel.watch.looksDead else { return nil }
+        if channel.wasReopened { return "重新接上後，\(speaker.label)那邊一直沒有聲音。請檢查耳機。" }
+        return switch speaker {
+        case .other:
+            "對方那邊一直沒有聲音。請檢查「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」是否允許 CallCue。"
+        case .user:
+            "你那邊一直沒有聲音。請檢查耳機麥克風是否靜音。"
         }
     }
 }
@@ -87,29 +116,10 @@ private struct ChannelRow: View {
     let channel: ListeningSession.Channel?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(speaker.label).frame(width: 40, alignment: .leading)
-                ProgressView(value: Double(min(channel?.peak ?? 0, 1)))
-                    .accessibilityLabel("\(speaker.label)的音量")
-            }
-            if let message {
-                Text(message)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var message: String? {
-        if let problem = channel?.problem { return problem }
-        guard channel?.watch.looksDead == true else { return nil }
-        return switch speaker {
-        case .other:
-            "一直沒有聲音。請檢查「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」是否允許 CallCue。"
-        case .user:
-            "一直沒有聲音。請檢查耳機麥克風是否靜音。"
+        HStack {
+            Text(speaker.label).frame(width: 40, alignment: .leading)
+            ProgressView(value: Double(min(channel?.peak ?? 0, 1)))
+                .accessibilityLabel("\(speaker.label)的音量")
         }
     }
 }

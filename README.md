@@ -4,7 +4,7 @@ Finish a phone call, get the plans you just made as suggestions, and add them to
 
 A personal tool, not for sale. "CallCue" is a working name.
 
-> **Status: stage 1 in progress.** An earlier build captured synthetic speech from another app and transcribed it. Capture has not been run again since the project was restructured, and it has never been tested on a real LINE call. Signing with a development certificate works, but the permission prompts of that build have not been tested.
+> **Status: stage 1 in progress.** The signed app captures synthetic speech from another app and transcribes it, with some wrong words. It has never been tested on a real LINE call, with a real microphone, or with a headset changed during a call. The permission prompts have not been tested either.
 
 ## How it will work
 

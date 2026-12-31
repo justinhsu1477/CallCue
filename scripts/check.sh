@@ -29,9 +29,12 @@ check_core_imports() {
     local allowed='Foundation' core=Packages/CallCueCore/Sources imports bad
     local import='[[:space:]]*(@[^[:space:]]+[[:space:]]+)*([a-z]+[[:space:]]+)?import[[:space:]]+'
     local kind='((typealias|struct|class|enum|protocol|let|var|func)[[:space:]]+)?'
-    imports=$(grep -rnE "^$import" --include='*.swift' "$core")
-    # grep exits with 1 when it finds nothing, and with 2 when it could not search.
-    (( $? <= 1 )) || return 1
+    # One statement per line first, because a semicolon can put several imports on one line.
+    imports=$(find "$core" -name '*.swift' -exec awk '{
+        count = split($0, parts, ";")
+        for (i = 1; i <= count; i++) print FILENAME ":" FNR ":" parts[i]
+    }' {} +) || return 1
+    imports=$(print -r -- "$imports" | grep -E "^[^:]+:[0-9]+:$import")
     # Compares the module name itself, so a trailing comment cannot hide another import.
     bad=$(print -r -- "$imports" |
         grep -vE "^[^:]+:[0-9]+:$import$kind$allowed([.;[:space:]]|\$)" | grep .)
