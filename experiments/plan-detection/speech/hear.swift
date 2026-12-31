@@ -57,8 +57,10 @@ struct Hearing {
             for (name, samples) in ready {
                 group.addTask {
                     let speaker: Speaker = name == "我" ? .user : .other
-                    try await SpeechPipeline.run(setup, audio: chunks(of: samples), origin: 0) {
-                        _, _ in
+                    _ = try await SpeechPipeline.run(
+                        setup, audio: chunks(of: samples), origin: 0, intake: SoundIntake()
+                    ) { _ in
+                        true
                     } onUpdate: { update in
                         guard update.isFinal else { return }
                         await transcript.add(
