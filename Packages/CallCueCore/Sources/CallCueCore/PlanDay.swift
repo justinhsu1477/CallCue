@@ -55,7 +55,7 @@ public struct PlanDay: Codable, Hashable, Comparable, Sendable {
     }
 
     /// Days after Monday.
-    var weekday: Int { (Self.arithmetic.component(.weekday, from: moment) + 5) % 7 }
+    public var weekday: Int { (Self.arithmetic.component(.weekday, from: moment) + 5) % 7 }
 
     /// The same day number in another month, or nil when that month is too short.
     func inMonth(offset: Int, day: Int) -> PlanDay? {
