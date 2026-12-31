@@ -19,9 +19,12 @@ public struct CallTranscript: Sendable {
 
     public var isEmpty: Bool { parts.allSatisfy(\.transcript.isEmpty) }
 
-    /// Begins a new part. The earlier ones stay when listening ended only a moment ago.
-    public mutating func start(_ id: Int, at now: ContinuousClock.Instant) {
-        if let endedAt, now - endedAt > Self.longestGap { parts = [] }
+    /// Begins a new part. The earlier ones stay when listening ended only a moment ago, or when the
+    /// call is known to be the same one.
+    public mutating func start(
+        _ id: Int, at now: ContinuousClock.Instant, inSameCall: Bool = false
+    ) {
+        if let endedAt, !inSameCall, now - endedAt > Self.longestGap { parts = [] }
         endedAt = nil
         parts.append(Part(id: id))
     }

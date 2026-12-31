@@ -1,7 +1,7 @@
 import CallCueCore
 import SwiftUI
 
-/// What CallCue is doing about a call, with the button to keep it out.
+/// What CallCue is doing about a call, with the buttons to stop listening or keep it out.
 struct CallStatusBar: View {
     let monitor: CallMonitor
 
@@ -10,24 +10,47 @@ struct CallStatusBar: View {
             HStack {
                 Label(monitor.status.text, systemImage: monitor.status.symbol)
                     .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                switch monitor.phase {
-                case .countdown, .listening:
-                    Button("這通不要") { monitor.skipCurrentCall() }
-                case .idle, .skipped:
-                    if monitor.session.isListening {
-                        Button("停止") { monitor.stopManually() }
-                    } else {
-                        Button("手動開始") { monitor.startManually() }
-                    }
-                }
+                if !monitor.isAskingToDecline { buttons }
             }
+            if monitor.isAskingToDecline { question }
             // Here rather than on the call page, so that every page and the menu bar show it.
             if let problem = monitor.problem { warning(problem) }
             if let reason = monitor.stopReason { warning(reason) }
             if let message = monitor.session.recognitionMessage { warning(message) }
             ForEach([Speaker.other, .user], id: \.self) { speaker in
                 if let message = monitor.session.message(about: speaker) { warning(message) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        if monitor.session.isListening {
+            Button("停止") { monitor.stopListening() }
+        }
+        switch monitor.phase {
+        case .countdown, .listening:
+            Button("這通不要") { monitor.declineCurrentCall() }
+        case .idle, .skipped:
+            if !monitor.session.isListening {
+                Button("手動開始") { monitor.startManually() }
+            }
+        }
+    }
+
+    /// Part of the bar, because a system dialog can close the menu bar window.
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("不要這通的話，已經聽到的文字會刪除，也不會再聽這通。")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("刪除文字") { monitor.skipCurrentCall() }
+                // Last, where 「這通不要」 was, so that a double click does not delete.
+                Button("繼續聽") { monitor.keepListening() }
             }
         }
     }
@@ -137,6 +160,7 @@ extension CallMonitor {
         case .idle: ("等待 LINE 通話", "phone")
         case .countdown: ("偵測到通話，3 秒後開始聽", "phone.badge.waveform")
         case .listening: ("正在聽", "waveform")
+        case .skipped where isStopped: ("已停止聽這通", "stop.circle")
         case .skipped: ("這通不聽", "phone.down")
         }
     }
@@ -175,12 +199,11 @@ struct CallView: View {
             footer
         }
         .padding()
-        .frame(minWidth: 480, minHeight: 420)
     }
 
     private var footer: some View {
         HStack {
-            Text("文字只留在這個視窗，不會存檔。")
+            Text("文字只留到 CallCue 結束，不會存檔。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Spacer()

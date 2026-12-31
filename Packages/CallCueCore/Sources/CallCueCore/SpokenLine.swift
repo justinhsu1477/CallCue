@@ -133,7 +133,8 @@ extension SpokenLine {
     }
 
     /// Whether it may correct a day or time, as in "不對，是禮拜五". "不對啊，那間晚上十點就關門" looks the
-    /// same, so this only tells that two reports are one plan and never takes a day away.
+    /// same, so this only tells that two reports are one plan. Within one plan it takes no day away,
+    /// but joining two reports can drop one.
     var isCorrection: Bool {
         !(days.isEmpty && times.isEmpty) && text.contains(/(?:^|[^對])不對/)
     }

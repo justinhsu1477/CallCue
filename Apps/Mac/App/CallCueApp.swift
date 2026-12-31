@@ -6,7 +6,7 @@ struct CallCueApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        Window("CallCue", id: "main") {
+        Window("CallCue", id: AppDelegate.mainWindowID) {
             MainView(monitor: delegate.monitor, desk: delegate.desk)
         }
         .defaultSize(width: 820, height: 640)
@@ -44,9 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let isTest = selfTest != nil || sampleTest != nil
         let store = SuggestionStore(folder: isTest ? nil : SuggestionStore.userFolder)
         guard store.claim() else {
-            NSRunningApplication.runningApplications(
-                withBundleIdentifier: Bundle.main.bundleIdentifier ?? ""
-            ).first { $0 != .current }?.activate()
+            Self.reopenRunningCopy()
             exit(0)
         }
         let calendar = CalendarWriter()
@@ -54,6 +52,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             findPlans: { try await PlanDetector().plans(in: $0, on: $1) },
             calendar: .init(request: calendar.requestAccess, add: calendar.add), store: store)
         super.init()
+        monitor.onCountdown = { [weak self] in self?.showWindow() }
+    }
+
+    /// Shows a call that is about to be heard, because macOS can hide the menu bar icon and the user
+    /// can only decline a call they know about (ADR-0003). The keyboard stays with the other app.
+    private func showWindow() {
+        if Self.mainWindow?.isVisible != true {
+            EnvironmentValues().openWindow(id: Self.mainWindowID)
+        }
+        // Also when it was open, because another app may cover it.
+        Self.mainWindow?.orderFrontRegardless()
+    }
+
+    static let mainWindowID = "main"
+    private static var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue == mainWindowID }
+    }
+
+    /// Brings the running copy to the front, also when its window is closed. Activating it alone would
+    /// not open the window.
+    private static func reopenRunningCopy() {
+        let running = NSRunningApplication.runningApplications(
+            withBundleIdentifier: Bundle.main.bundleIdentifier ?? ""
+        ).first { $0 != .current }
+        guard let url = running?.bundleURL else { return }
+        let isDone = DispatchSemaphore(value: 0)
+        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, _ in
+            isDone.signal()
+        }
+        _ = isDone.wait(timeout: .now() + 5)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -69,5 +97,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }

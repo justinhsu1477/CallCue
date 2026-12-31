@@ -37,7 +37,7 @@ struct SelfTest {
     func run(_ monitor: CallMonitor) async {
         monitor.startManually()
         try? await Task.sleep(for: .seconds(seconds))
-        monitor.stopManually()
+        monitor.stopListening()
         await monitor.session.waitUntilFinished()
 
         let channel = monitor.session.channels[.other]

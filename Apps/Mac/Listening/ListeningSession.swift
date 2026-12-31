@@ -73,13 +73,14 @@ final class ListeningSession {
         self.processes = processes
     }
 
-    func start() {
+    /// - Parameter inSameCall: Keeps the words from before, however long ago listening stopped.
+    func start(inSameCall: Bool = false) {
         guard !isListening else { return }
         isListening = true
         currentRun += 1
         let run = currentRun
         let origin = HostClock.now
-        transcript.start(run, at: .now)
+        transcript.start(run, at: .now, inSameCall: inSameCall)
         recognition = .preparing
         unheardPlayers = []
         let summary = RunSummary()
