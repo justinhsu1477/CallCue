@@ -75,12 +75,15 @@ extension SpokenLine {
         let move =
             /.*(?:改|換|還是|不然)(?:到|成|約)?[^到]{0,4}?(早上|上午|中午|下午|傍晚|晚上)(?:好不好|可不可以|可以|好了|行|[呢嗎吧啊喔])*/
         let proposal =
-            /[喔哦嗯啊欸好那就]*(早上|上午|中午|下午|傍晚|晚上)(?:好不好|可不可以|可以|好了|行|[呢嗎吧啊喔])+/
+            /[喔哦嗯啊欸好那就]*(早上|上午|中午|下午|傍晚|晚上)(?:再.)?(?:好不好|可不可以|可以|好了|行|[呢嗎吧啊喔])+/
+        let question = /(?:可以|可不可以|能不能)(早上|上午|中午|下午|傍晚|晚上)嗎?/
         let clauses = clauses(of: text)
         if let period = clauses.compactMap({ $0.wholeMatch(of: move)?.output.1 }).last {
             return MovedPeriod(period: String(period), isClear: true)
         }
-        return clauses.compactMap { $0.wholeMatch(of: proposal)?.output.1 }.last
+        return clauses.compactMap {
+            ($0.wholeMatch(of: proposal) ?? $0.wholeMatch(of: question))?.output.1
+        }.last
             .map { MovedPeriod(period: String($0), isClear: false) }
     }
 
@@ -178,19 +181,14 @@ struct SpokenShift {
     let range: Range<String.Index>
     /// "隔天" and "前一天" name another day beside the last one. "晚一天" moves it.
     var isNeighbour = false
-    /// The words may only be about someone who comes late, as in "可能會晚十分鐘".
-    var isOpen = false
 
-    /// What a shift says about the plan, or nil when it only says that one person comes late or early,
-    /// as in "我可能會晚十分鐘".
-    func inPlan(of line: SpokenLine) -> SpokenShift? {
+    /// Whether the words move the plan, as "晚半小時好嗎" and "你晚一個小時再來" do. "我可能會晚十分鐘" may
+    /// only be about someone who comes late.
+    func isMove(in line: SpokenLine) -> Bool {
         let clause = line.clause(around: range)
-        let isProposal = clause.contains(/好不好|好嗎|可以|可不可以|[行嗎吧呢]|好了|我們|改|想|就/)
-        let isLate = clause.contains(/會|可能|大概|應該/)
-        if !isProposal, clause.contains(/[我你他她](?!們)/) { return nil }
-        var shift = self
-        shift.isOpen = isLate || !isProposal && line.text[range].contains(/^[早晚慢]/)
-        return shift
+        if clause.contains(/會|可能|大概|應該/) { return false }
+        return clause.contains(/好不好|好嗎|可以|可不可以|[行嗎吧呢]|好了|我們|改|想|就|^你/)
+            || !line.text[range].contains(/^[早晚慢]/) && !clause.contains(/[我他她](?!們)/)
     }
 
     /// Whether "隔天" is a day of the plan: its clause proposes the day or says what the plan does

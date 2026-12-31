@@ -21,6 +21,9 @@ struct PlanReading {
         var isEither = false
         /// "往後一個禮拜" is counted from a day that was named, not from another shift.
         var isShift = false
+        /// The words speak against it or leave open whether it is about the plan, as "隔天" in
+        /// "隔天還要上班". The model may still pick it, and the user is then asked.
+        var isWeak = false
     }
 
     struct TimeMention {
@@ -29,10 +32,22 @@ struct PlanReading {
         let range: Range<String.Index>
         let words: String
         var isShift = false
+        /// As for a day: "昨天看到晚上十一點" or "我可能會晚十分鐘".
+        var isWeak = false
     }
 
-    var nearDays: [DayMention] { days.filter { range.contains($0.line) } }
-    var nearTimes: [TimeMention] { times.filter { range.contains($0.line) } }
+    /// The days named for the plan. The weak ones only count when there is no other.
+    var nearDays: [DayMention] {
+        let near = days.filter { range.contains($0.line) }
+        let clear = near.filter { !$0.isWeak }
+        return clear.isEmpty ? near : clear
+    }
+
+    var nearTimes: [TimeMention] {
+        let near = times.filter { range.contains($0.line) }
+        let clear = near.filter { !$0.isWeak }
+        return clear.isEmpty ? near : clear
+    }
 
     /// Every two characters of the plan's title that stand together.
     private let titleWords: [String]
@@ -48,14 +63,13 @@ struct PlanReading {
         readDays()
         readTimes()
         if isAlone {
-            days = nearDays
-            times = nearTimes
+            days.removeAll { !range.contains($0.line) }
+            times.removeAll { !range.contains($0.line) }
         }
         unread.removeAll { !range.contains($0.line) }
     }
 
     private mutating func readDays() {
-        var clearShifts: Set<Int> = []
         for (index, line) in lines.enumerated() {
             for spoken in line.days {
                 guard let day = spoken.day else {
@@ -70,36 +84,36 @@ struct PlanReading {
                         isEither: spoken.isEither))
             }
             for shift in line.shifts where shift.days != 0 {
-                guard
-                    let shift = shift.isNeighbour
-                        ? shift.isDay(ofPlanWith: titleWords, in: line) ? shift : nil
-                        : shift.inPlan(of: line)
-                else { continue }
                 let base = days.last {
                     (shift.isNeighbour || range.contains($0.line)) && !$0.isShift
                         && ($0.line < index || $0.range.upperBound <= shift.range.lowerBound)
                 }
+                let end = shift.isNeighbour ? shift.range.upperBound : line.text.endIndex
+                let words = String(line.text[shift.range.lowerBound..<end])
+                // "那就隔天" takes up what someone said before.
+                let isTakenUp =
+                    line.text.contains(/^(?:[喔哦嗯啊欸，, ]*[好行可對]|那)/)
+                    && days.contains { $0.isShift && $0.line < index && $0.words == words }
+                let isWeak =
+                    !isTakenUp
+                    && (shift.isNeighbour
+                        ? !shift.isDay(ofPlanWith: titleWords, in: line) : !shift.isMove(in: line))
                 guard let base else {
-                    if shift.isNeighbour { unread.append((index, shift.range)) }
+                    if shift.isNeighbour, !isWeak { unread.append((index, shift.range)) }
                     continue
                 }
                 guard shift.isNeighbour || range.contains(index) else { continue }
-                let end = shift.isNeighbour ? shift.range.upperBound : line.text.endIndex
-                let words = String(line.text[shift.range.lowerBound..<end])
-                // While it is open whether the plan moved at all, the old day is the other choice.
-                let isOpen = shift.isOpen && !clearShifts.contains(shift.days)
-                if !isOpen { clearShifts.insert(shift.days) }
-                let steps = isOpen ? [0, shift.days] : [shift.days]
-                days += days.filter { $0.line == base.line && $0.range == base.range }.flatMap {
-                    day in
-                    steps.map {
-                        .init(
-                            line: index, day: day.day.adding(days: $0), range: shift.range,
-                            words: words, period: line.period(after: shift.range.upperBound),
-                            isShift: true)
-                    }
+                days += days.filter { $0.line == base.line && $0.range == base.range }.map {
+                    .init(
+                        line: index, day: $0.day.adding(days: shift.days), range: shift.range,
+                        words: words, period: line.period(after: shift.range.upperBound),
+                        isShift: true, isWeak: isWeak)
                 }
             }
+        }
+        let clear = Set(days.filter { !$0.isWeak }.map(\.day))
+        for index in days.indices where clear.contains(days[index].day) {
+            days[index].isWeak = false
         }
         // "週末" followed by "禮拜六好了" is Saturday.
         let all = days
@@ -113,13 +127,12 @@ struct PlanReading {
     }
 
     private mutating func readTimes() {
-        var clearShifts: Set<Int> = []
         let spoken = lines.enumerated().flatMap { index, line in
-            line.times.filter { !$0.isBusy && !isOver($0, in: line) }.map {
-                (line: index, time: $0)
-            }
+            line.times.filter { !$0.isBusy }.map { (line: index, time: $0) }
         }
-        let hasOthers = spoken.contains { !$0.time.isDoubtful && range.contains($0.line) }
+        let hasOthers = spoken.contains {
+            !$0.time.isDoubtful && range.contains($0.line) && !isOver($0.time, in: lines[$0.line])
+        }
         // "四點以後都可以" is only a limit once "那五點" follows.
         func isPassedLimit(_ limit: SpokenTime, at index: Int) -> Bool {
             guard limit.limit != nil else { return false }
@@ -137,25 +150,28 @@ struct PlanReading {
                         readings: hours(of: time, at: index, spoken: spoken).map {
                             ClockTime(hour: $0, minute: time.minute)
                         },
-                        range: time.range, words: String(line.text[time.range])))
+                        range: time.range, words: String(line.text[time.range]),
+                        isWeak: isOver(time, in: line)))
             }
             for shift in line.shifts where shift.minutes != 0 {
                 let base = times.last {
-                    range.contains($0.line) && !$0.isShift
+                    range.contains($0.line) && !$0.isShift && !$0.isWeak
                         && ($0.line < index || $0.range.upperBound <= shift.range.lowerBound)
                 }
-                guard range.contains(index), let base, let shift = shift.inPlan(of: line)
-                else { continue }
-                let isOpen = shift.isOpen && !clearShifts.contains(shift.minutes)
-                if !isOpen { clearShifts.insert(shift.minutes) }
-                let start = shift.range.lowerBound
-                times += (isOpen ? [0, shift.minutes] : [shift.minutes]).map { minutes in
+                guard range.contains(index), let base else { continue }
+                times.append(
                     .init(
                         line: index,
-                        readings: base.readings.compactMap { $0.adding(minutes: minutes) },
-                        range: shift.range, words: String(line.text[start...]), isShift: true)
-                }
+                        readings: base.readings.compactMap { $0.adding(minutes: shift.minutes) },
+                        range: shift.range, words: String(line.text[shift.range.lowerBound...]),
+                        isShift: true, isWeak: !shift.isMove(in: line)))
             }
+        }
+        // "晚兩個小時？" answered by "好，十二點" is confirmed.
+        let clear = times.filter { !$0.isWeak }.map(\.readings)
+        for index in times.indices where times[index].isShift {
+            let choice = TimeChoice(readings: times[index].readings)
+            if clear.contains(where: choice.matches) { times[index].isWeak = false }
         }
     }
 
@@ -172,7 +188,9 @@ struct PlanReading {
     /// it open, none when that day has passed, and nil when no day was named.
     func daysInForce(_ line: Int, before index: String.Index? = nil) -> Set<PlanDay>? {
         let last = days.last { day in
-            day.line < line || day.line == line && index.map { day.range.lowerBound < $0 } ?? true
+            !day.isWeak
+                && (day.line < line
+                    || day.line == line && index.map { day.range.lowerBound < $0 } ?? true)
         }
         let isOver = (0...line).last { !lines[$0].days.isEmpty }.map { named in
             let day = lines[named].days.last { day in

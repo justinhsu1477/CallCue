@@ -150,13 +150,12 @@ struct SpokenDate {
             }
             // "禮拜五六" and "禮拜三或四". But "禮拜三四點" is a time.
             if let second = text[match.range.upperBound...].prefixMatch(
-                of: /(、|或是?|或者|還是|跟|和)?([一二三四五六])(?![點点個位人月號十天次半起定樣:])/),
-                let other = self.weekday(second.output.2),
-                second.output.1 != nil || other == weekday + 1,
-                // "跟一些同學", "跟二姐" and "六福村" name no day.
-                second.output.1.map({ !"跟和".contains($0) }) ?? false
-                    || text[second.range.upperBound...].prefixMatch(
-                        of: /$|[，,。？?！!\s都也可有我你要不沒去來到在早上中下晚一的哪選吧呢嗎]/) != nil
+                of:
+                    // "跟一些同學", "跟二姐" and "六福村" name no day.
+                    /(?:、|或是?|或者|還是|跟|和)?([一二三四五六])(?![點点個位人月號十天次半起定樣:些般福姐姊哥嫂伯叔舅姨姑樓歲杯隻張件])/
+            ),
+                let other = self.weekday(second.output.1),
+                second.output.0.count > 1 || other == weekday + 1
             {
                 let range = match.range.lowerBound..<second.range.upperBound
                 return [weekday, other].map { date($0, range, isEither: true) }

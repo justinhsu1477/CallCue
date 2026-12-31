@@ -189,7 +189,7 @@ public struct PlanDraft: Sendable {
     }
 
     public var needsTime: Bool {
-        timeChoices.count > 1 || nearTimes.isEmpty && !timeChoices.isEmpty
+        timeChoices.count > 1 || nearTimes.allSatisfy(\.isWeak) && !timeChoices.isEmpty
     }
 
     private var nearDays: [PlanReading.DayMention] { reading.nearDays }
@@ -203,6 +203,15 @@ public struct PlanDraft: Sendable {
         _ outcome: PlanOutcome, others: [(draft: PlanDraft, outcome: PlanOutcome)]
     ) -> [PlanDay] {
         guard !isPutOff(outcome.day.picked) else { return [] }
+        // The clear day it competes with may stand outside the lines of the plan.
+        if let weak = outcome.day.picked,
+            reading.days.contains(where: { $0.day == weak && $0.isWeak }),
+            let rival = nearDays.last(where: { !$0.isWeak })?.day
+                ?? reading.days.last(where: { !$0.isWeak })?.day
+        {
+            let clear = PlanOutcome(ending: outcome.ending, day: .day(rival), time: outcome.time)
+            return Set(days(clear, others: others) + [weak]).sorted()
+        }
         let near: [Named<PlanDay>] = nearDays.map { ($0.line, $0.range, $0.day) }
         let agreed: Set<PlanDay>
         switch outcome.day {
@@ -246,13 +255,10 @@ public struct PlanDraft: Sendable {
         let earlier = named.indices.last {
             named[$0].line < first && named[$0].value != new && isAgreed($0, named)
         }
-        guard let earlier,
-            !lines[named[earlier].line...].dropFirst().contains(where: { line in
-                line.mayMove || line.isAlternative
-                    || line.shifts.contains {
-                        !$0.isNeighbour || $0.isDay(ofPlanWith: Self.words(of: title), in: line)
-                    }
-            })
+        guard let earlier, case let line = named[earlier].line,
+            !lines[(line + 1)...].contains(where: { $0.mayMove || $0.isAlternative }),
+            !reading.days.contains(where: { $0.line > line && $0.isShift && !$0.isWeak }),
+            !reading.times.contains(where: { $0.line > line && $0.isShift && !$0.isWeak })
         else { return [] }
         return [named[earlier].value]
     }
@@ -454,6 +460,13 @@ public struct PlanDraft: Sendable {
         _ outcome: PlanOutcome, on days: [PlanDay],
         others: [(draft: PlanDraft, outcome: PlanOutcome)]
     ) -> [ClockTime] {
+        if let weak = outcome.time, !nearTimes.contains(where: { weak.matches($0.readings) }),
+            reading.times.contains(where: { $0.isWeak && weak.matches($0.readings) }),
+            let rival = Self.choices(nearTimes).last
+        {
+            let clear = PlanOutcome(ending: outcome.ending, day: outcome.day, time: rival)
+            return times(clear, on: days, others: others) + weak.readings
+        }
         var near = nearTimes
         // "改到禮拜天下午" ends a "晚上七點" said before. Nobody named an hour for the afternoon.
         if days.count == 1, let moved = nearDays.last(where: { $0.day == days[0] }),
@@ -485,18 +498,27 @@ public struct PlanDraft: Sendable {
                 .map { !$0.isDisjoint(with: days) } ?? false
         }
         if !sameDay.isEmpty { near = sameDay }
-        // While the day is open, so is the hour that was said for one of the days. "禮拜天三點回來"
-        // says nothing about a trip that starts on Saturday.
-        let elsewhere = near.filter { isSaidForAnother($0, than: days) }
-        if elsewhere.count == near.count { near = [] }
-        if near.isEmpty, !nearTimes.isEmpty { return [] }
-        if !elsewhere.isEmpty { return Self.choices(near).flatMap(\.readings) }
+        // "禮拜天三點回來" says nothing about a trip that starts on Saturday. The hour that was said for
+        // the picked day always stays.
+        let pickedDays = outcome.day.picked.map { [$0] } ?? days
+        if !near.isEmpty, near.allSatisfy({ isSaidForAnother($0, than: pickedDays) }) { return [] }
+        // While the day is open and each has its own hour, so is the hour.
+        let hoursOfDays = near.compactMap {
+            reading.daysInForce($0.line, before: $0.range.lowerBound)
+        }
+        if days.count > 1, let first = hoursOfDays.first,
+            hoursOfDays.contains(where: { $0.isDisjoint(with: first) })
+        {
+            return Self.choices(near).flatMap(\.readings)
+        }
         near = Self.without(others.compactMap(\.outcome.time), outcome.time, in: near) { mention in
             timeChoices.first { $0.matches(mention.readings) }
                 ?? TimeChoice(readings: mention.readings)
         }
         let choices = Self.choices(near)
-        guard let picked = outcome.time else { return choices.flatMap(\.readings) }
+        guard let picked = outcome.time else {
+            return near.allSatisfy(\.isWeak) ? [] : choices.flatMap(\.readings)
+        }
         guard !near.isEmpty else {
             // A hike has no hour when the only one was said in "晚上七點再去吃火鍋".
             let isOthers = reading.times.filter { picked.matches($0.readings) }.allSatisfy { time in
@@ -525,8 +547,8 @@ public struct PlanDraft: Sendable {
         return leftOpen(with: only, among: named).flatMap(\.readings)
     }
 
-    /// Whether an hour was said together with a day that is not, or not surely, the plan's, after the
-    /// plan's own day was named and without moving it.
+    /// Whether an hour was said together with a day that is not the plan's, after the plan's own day
+    /// was named and without moving it.
     private func isSaidForAnother(_ time: TimeMention, than days: [PlanDay]) -> Bool {
         let own = nearDays.filter {
             $0.line == time.line && $0.range.upperBound <= time.range.lowerBound
@@ -576,7 +598,7 @@ public struct PlanDraft: Sendable {
         let around = range.lowerBound..<max(next ?? lines.count, range.upperBound + 1)
         let days = Self.without(
             others.compactMap(\.outcome.day.picked), outcome.day.picked,
-            in: reading.days.filter { around.contains($0.line) }, value: \.day
+            in: reading.days.filter { around.contains($0.line) && !$0.isWeak }, value: \.day
         ).map { Named<PlanDay>($0.line, $0.range, $0.day) }
         // "禮拜六見" and "後天別忘了" are only said about a plan that stands. "禮拜六就不去了，再見" is not.
         if let last = days.last, last.value == outcome.day.picked ?? last.value {
@@ -587,7 +609,8 @@ public struct PlanDraft: Sendable {
                 return true
             }
         }
-        let times = reading.times.filter { around.contains($0.line) }.compactMap { mention in
+        let times = reading.times.filter { around.contains($0.line) && !$0.isWeak }.compactMap {
+            mention in
             timeChoices.first { $0.matches(mention.readings) }
                 .map { Named<TimeChoice>(mention.line, mention.range, $0) }
         }
