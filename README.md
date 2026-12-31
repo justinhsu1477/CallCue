@@ -23,7 +23,7 @@ Badminton · Wed 12/30 18:30
 ```
 
 4. Nothing reaches your calendar until you click "Add". Suggestions you haven't handled stay in a menu bar list until the date of the plan has passed.
-5. Click "Summary" after a call to see only the lines that matter, in the words that were said, as picked by the model on your Mac, which can miss some.
+5. Click "Summary" after a call to see only the lines that matter, in the words that were said, picked by the model on your Mac, together with the answers, refusals and days that belong to them. It can miss some.
 
 Listening, plan detection and the summary all run on the Mac. Audio, the transcript and the summary are never saved. The transcript stays in memory, so that you can ask for a summary later, until CallCue starts listening to the next call or you clear it or quit. A call that begins within a minute keeps the earlier words, because it may be the same call after an interruption.
 
