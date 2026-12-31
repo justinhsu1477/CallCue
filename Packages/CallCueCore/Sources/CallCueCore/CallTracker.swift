@@ -28,21 +28,32 @@ public struct CallTracker: Sendable {
         case callDetected
         case listeningStarted
         case callEnded(wasListening: Bool)
+        /// Nothing has shown for too long that the call is still going on. It now counts as skipped.
+        case callLost
     }
 
     public private(set) var phase: Phase = .idle
 
     private let countdown: Duration
     private let endGrace: Duration
+    private let unknownLimit: Duration
+    /// When a check last saw activity or could not tell.
     private var lastActive: Duration = .zero
+    /// When a check last saw activity.
+    private var lastSeen: Duration = .zero
+    private var lastCheckFailed = false
     /// Whether the last check saw activity or could not tell.
     private var mayBeInCall = false
     /// Set while skipping a call that detection has not seen for itself.
     private var isUnconfirmed = false
 
-    public init(countdown: Duration = .seconds(3), endGrace: Duration = .seconds(2)) {
+    public init(
+        countdown: Duration = .seconds(3), endGrace: Duration = .seconds(2),
+        unknownLimit: Duration = .seconds(30)
+    ) {
         self.countdown = countdown
         self.endGrace = endGrace
+        self.unknownLimit = unknownLimit
     }
 
     /// - Parameter now: Time on any monotonic clock, consistent between calls.
@@ -50,8 +61,12 @@ public struct CallTracker: Sendable {
         mayBeInCall = activity.usesMicrophone || activity.playsAudio
         if mayBeInCall {
             lastActive = now
+            lastSeen = now
             isUnconfirmed = false
         }
+        // The call may have ended unseen. Start over, with a full countdown to decline in.
+        if lastCheckFailed, case .countdown = phase { phase = .idle }
+        lastCheckFailed = false
 
         if phase == .idle {
             guard activity.usesMicrophone else { return nil }
@@ -78,10 +93,18 @@ public struct CallTracker: Sendable {
     }
 
     /// Call instead of `update` when the activity could not be read. Not knowing is not silence, so
-    /// it must not end a call.
-    public mutating func activityUnknown(now: Duration) {
+    /// it must not end a call. But a hang-up could be missed, so listening does not go on for long.
+    public mutating func activityUnknown(now: Duration) -> Event? {
         mayBeInCall = true
         lastActive = now
+        lastCheckFailed = true
+        guard now - lastSeen >= unknownLimit else { return nil }
+        switch phase {
+        case .countdown, .listening:
+            phase = .skipped
+            return .callLost
+        case .idle, .skipped: return nil
+        }
     }
 
     /// Keeps CallCue out after the user stopped listening by hand, until any call has ended. Unlike

@@ -23,6 +23,8 @@ struct CallStatusBar: View {
                 }
             }
             // Here rather than on the call page, so that every page and the menu bar show it.
+            if let problem = monitor.problem { warning(problem) }
+            if let reason = monitor.stopReason { warning(reason) }
             if let message = monitor.session.recognitionMessage { warning(message) }
             ForEach([Speaker.other, .user], id: \.self) { speaker in
                 if let message = monitor.session.message(about: speaker) { warning(message) }
@@ -42,9 +44,19 @@ extension ListeningSession {
     fileprivate var recognitionMessage: String? {
         switch recognition {
         case .preparing, .ready: nil
-        case .retrying(let problem): isListening ? "\(problem)CallCue 會自動重試。" : nil
+        case .retrying(let problem): isListening ? "\(problem)\nCallCue 會自動重試。" : nil
         case .unavailable(let problem): problem
         }
+    }
+
+    /// Says that words are missing before the first line, when capture could not open at once.
+    fileprivate var missedStart: String? {
+        let sides = [Speaker.other, .user].compactMap { speaker in
+            channels[speaker].flatMap {
+                $0.missedAtStart >= 3 ? "\(speaker.label)約 \(Int($0.missedAtStart)) 秒" : nil
+            }
+        }
+        return sides.isEmpty ? nil : "開頭沒聽到：\(sides.joined(separator: "、"))。"
     }
 
     /// What the user should know about a side that is not being heard.
@@ -52,7 +64,7 @@ extension ListeningSession {
         guard let channel = channels[speaker] else { return nil }
         // After the call it no longer matters that a side was lost.
         if isListening, let problem = channel.problem {
-            return "\(speaker.label)的聲音停了。\(problem)CallCue 會自動重試，接上後繼續聽。"
+            return "\(speaker.label)的聲音停了。\(problem)\nCallCue 會自動重試，接上後繼續聽。"
         }
         guard channel.watch.looksDead else { return nil }
         if channel.wasHeardBefore {
@@ -96,6 +108,9 @@ extension CallMonitor {
         case .idle, .skipped: nil
         }
     }
+
+    /// Whether every page and the menu bar must show the status, also when there is a problem.
+    var needsStatusBar: Bool { activeStatus != nil || problem != nil || stopReason != nil }
 }
 
 struct CallView: View {
@@ -103,9 +118,6 @@ struct CallView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if let problem = monitor.problem {
-                Label(problem, systemImage: "exclamationmark.triangle")
-            }
             if !monitor.session.channels.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ChannelRow(speaker: .other, channel: monitor.session.channels[.other])
@@ -113,6 +125,9 @@ struct CallView: View {
                 }
             }
             Divider()
+            if let note = monitor.session.missedStart {
+                Text(note).font(.callout).foregroundStyle(.secondary)
+            }
             TranscriptView(transcript: monitor.session.transcript)
             footer
         }

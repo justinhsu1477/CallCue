@@ -17,6 +17,8 @@ final class ListeningSession {
         /// Whether this side was heard during this run before capture was opened again. `watch`
         /// covers only the time since.
         var wasHeardBefore = false
+        /// Seconds between the start of listening and the first capture of this side.
+        var missedAtStart = 0.0
     }
 
     /// Whether sound can be turned into text. Nothing is captured until it is `ready`.
@@ -34,15 +36,15 @@ final class ListeningSession {
     private(set) var channels: [Speaker: Channel] = [:]
     private(set) var recognition: Recognition = .preparing
 
-    private let source: CallSource
+    private let processes: SourceProcesses
     private let logger = Logger(subsystem: "CallCue", category: "listening")
     private var captures: [Speaker: any Capture] = [:]
     private var work: Task<Void, Never>?
     /// Recognition outlives listening by a moment. Words from any other run are dropped.
     private var currentRun = 0
 
-    init(source: CallSource) {
-        self.source = source
+    init(processes: SourceProcesses) {
+        self.processes = processes
     }
 
     func start() {
@@ -53,7 +55,7 @@ final class ListeningSession {
         let origin = HostClock.now
         transcript = Transcript()
         recognition = .preparing
-        let hearsUser = source == .line
+        let hearsUser = processes.source == .line
         channels = [.other: Channel()]
         if hearsUser { channels[.user] = Channel() }
         logger.info("Listening started")
@@ -61,10 +63,10 @@ final class ListeningSession {
             guard let speech = await prepareRecognition(in: run) else { return }
             // The two sides are independent: one failing must not silence the other.
             async let other: Void = listen(to: .other, in: run, since: origin, with: speech) {
-                [source] in
-                let processes = try source.audioProcesses()
-                guard !processes.isEmpty else { throw ListeningError.sourceNotRunning }
-                return try ProcessTapCapture(processes: processes)
+                [processes] in
+                let running = try await processes.current()
+                guard !running.isEmpty else { throw ListeningError.sourceNotRunning }
+                return try ProcessTapCapture(processes: running)
             }
             if hearsUser {
                 await listen(to: .user, in: run, since: origin, with: speech) {
@@ -91,6 +93,7 @@ final class ListeningSession {
     func discard() {
         stop()
         clearTranscript()
+        channels = [:]
     }
 
     func clearTranscript() {
@@ -100,6 +103,7 @@ final class ListeningSession {
             work?.cancel()
             for speaker in channels.keys { channels[speaker]?.peak = 0 }
         }
+        for speaker in channels.keys { channels[speaker]?.missedAtStart = 0 }
         transcript = Transcript()
     }
 
@@ -145,12 +149,15 @@ final class ListeningSession {
         open: () async throws -> any Capture
     ) async {
         var recovery = CaptureRecovery()
+        var wasOpened = false
         while isActive(run) {
             do {
                 let capture = try await open()
                 defer { capture.stop() }
                 guard isActive(run) else { break }
                 captures[speaker] = capture
+                if !wasOpened { channels[speaker]?.missedAtStart = HostClock.now - origin }
+                wasOpened = true
                 recovery.opened(at: HostClock.now)
                 let watcher = Task { [recovery] in
                     await watch(capture, of: speaker, in: run, recovery: recovery)
