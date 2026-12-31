@@ -119,18 +119,22 @@ extension Transcript.Line {
         return true
     }
 
+    /// Speech recognition writes question marks. The measured calls had none.
+    private var isQuestion: Bool {
+        (Self.askWords + ["？", "?"]).contains(where: text.contains)
+    }
+
     /// Whether the line has to be shown with the picked line before it: the other person answers a
     /// question, or refuses or changes something. Without it, a refused offer would look agreed.
     fileprivate func isReply(to line: Self) -> Bool {
         speaker != line.speaker
-            && (Self.askWords.contains(where: line.text.contains)
+            && (line.isQuestion
                 || (Self.refuseWords + Self.changeWords).contains(where: text.contains))
     }
 
     /// Whether the line says nothing by itself but answers the other person, as "好" does after
     /// "那禮拜五好不好？". Without it nobody sees that the question was accepted.
     fileprivate func isBareAnswer(to line: Self) -> Bool {
-        saysNothing && speaker != line.speaker
-            && (Self.askWords + ["？", "?"]).contains(where: line.text.contains)
+        saysNothing && speaker != line.speaker && line.isQuestion
     }
 }
