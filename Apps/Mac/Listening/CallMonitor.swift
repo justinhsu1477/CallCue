@@ -62,6 +62,9 @@ final class CallMonitor {
     func startManually() {
         isManual = true
         stopReason = nil
+        // Otherwise a countdown with failing checks would start over and miss the end of the call.
+        tracker.skipCurrentCall()
+        phase = tracker.phase
         session.start()
     }
 
