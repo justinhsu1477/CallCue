@@ -90,7 +90,8 @@
 ## 畫面
 
 - **背景工作從 App 啟動時開始，不要綁在視窗的 `.task`。** 視窗可能沒被建立，工作就完全不會跑。（實測）
-- **要叫出已經在執行的 CallCue，就用 `NSWorkspace` 再打開它一次。** 這和按 Dock 圖示一樣，關掉的視窗會重新出現；`activate()` 只會把 App 帶到前面。（再打開一次是實測）
+- **要叫出已經在執行的 CallCue，就用 `NSWorkspace` 再打開它一次。** 關掉的視窗會重新出現；`activate()` 只會把 App 帶到前面。（再打開一次是實測，`activate()` 沒有測）
+- **要在別的 App 前面打開視窗又不搶鍵盤，先 `openWindow`，再 `orderFrontRegardless()`，不要 `activate()`。** 視窗沒建立過、關掉、縮到 Dock 或 App 被隱藏時都有效。（實測；LINE 全螢幕時還沒實測）
 - **會換行的文字放進 `NavigationSplitView` 時，要給那一欄最小寬度。** 否則系統用很窄的寬度算高度，內容會比視窗高，上面的按鈕被切掉。（實測）
 
 ## 隱私

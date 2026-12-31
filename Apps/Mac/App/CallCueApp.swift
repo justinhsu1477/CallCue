@@ -6,7 +6,7 @@ struct CallCueApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        Window("CallCue", id: "main") {
+        Window("CallCue", id: AppDelegate.mainWindowID) {
             MainView(monitor: delegate.monitor, desk: delegate.desk)
         }
         .defaultSize(width: 820, height: 640)
@@ -52,6 +52,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             findPlans: PlanDetector().plans(in:on:),
             calendar: .init(request: calendar.requestAccess, add: calendar.add), store: store)
         super.init()
+        monitor.onCountdown = { [weak self] in self?.showWindow() }
+    }
+
+    /// Shows a call that is about to be heard, because macOS can hide the menu bar icon and the user
+    /// can only decline a call they know about (ADR-0003). The keyboard stays with the other app.
+    private func showWindow() {
+        guard Self.mainWindow?.isVisible != true else { return }
+        EnvironmentValues().openWindow(id: Self.mainWindowID)
+        Self.mainWindow?.orderFrontRegardless()
+    }
+
+    static let mainWindowID = "main"
+    private static var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue == mainWindowID }
     }
 
     /// Brings the running copy to the front, also when its window is closed. Activating it alone would

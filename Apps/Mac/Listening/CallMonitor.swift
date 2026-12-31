@@ -13,13 +13,15 @@ final class CallMonitor {
     }
     /// Set while the user is asked whether to delete the words of this call.
     private(set) var isAskingToDecline = false
-    /// Whether the user stopped listening to the current call and kept its words.
+    /// Whether listening to the current call ended before the call did, with its words kept.
     var isStopped: Bool { phase == .skipped && stoppedCurrentCall }
     /// Why calls cannot be detected right now.
     private(set) var problem: String?
     /// Why listening ended without the user or a hang-up. Stays until the next call.
     private(set) var stopReason: String?
     private(set) var devices = AudioDevices()
+    /// Called when a countdown begins, so that the call can be shown to the user in time.
+    @ObservationIgnored var onCountdown: () -> Void = {}
 
     private let processes: SourceProcesses
     private let logger = Logger(subsystem: "CallCue", category: "calls")
@@ -96,14 +98,16 @@ final class CallMonitor {
         isAskingToDecline = false
     }
 
-    /// Deletes the words of the call and keeps CallCue out of the rest of it.
+    /// Keeps CallCue out of the rest of the call and deletes what was heard of it.
     func skipCurrentCall() {
         // The call may have ended just before the click. Its words stay then.
         guard phase != .idle, phase != .skipped else { return }
         logger.notice("Call declined by the user")
+        // During the countdown nothing was heard yet. Any words are from a call before.
+        let wasHeard = phase == .listening
         tracker.skipCurrentCall()
         phase = tracker.phase
-        session.discard()
+        if wasHeard { session.discard() }
     }
 
     func startManually() {
@@ -134,11 +138,15 @@ final class CallMonitor {
             logger.notice("Call detected")
             stoppedCurrentCall = false
             stopReason = nil
+            // The user already knows about a call they listen to by hand.
+            if !isManual { onCountdown() }
         case .listeningStarted:
             session.start()
         case .callLost:
             logger.error("Call state unknown for too long")
             stopReason = "太久無法確認通話是不是還在，所以不再聽這通。"
+            // A call lost during its countdown has no words to go on from.
+            stoppedCurrentCall = session.isListening
             session.stop(because: .callUnconfirmed)
         case .callEnded(let wasListening):
             logger.notice("Call ended, was listening: \(wasListening)")
