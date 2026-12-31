@@ -1,13 +1,18 @@
 import AVFAudio
+import Synchronization
 
 /// One chunk of sound on its way from a capture callback to speech recognition.
 struct CapturedAudio: @unchecked Sendable {
     // Safe because every buffer is a fresh copy with a single owner: the callback that makes it
     // never touches it again after yielding it to the stream.
     let buffer: AVAudioPCMBuffer
+    /// When the first sample was captured, on `HostClock`.
+    let start: Double
 
     /// Copies samples that are only valid during the callback.
-    init?(copying source: UnsafePointer<AudioBufferList>, format: AVAudioFormat) {
+    /// - Parameter hostTime: When the first sample was captured, or nil if the device did not say.
+    init?(copying source: UnsafePointer<AudioBufferList>, format: AVAudioFormat, hostTime: UInt64?)
+    {
         guard
             let view = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: source),
             let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: view.frameLength),
@@ -22,6 +27,9 @@ struct CapturedAudio: @unchecked Sendable {
                 from: inputData, byteCount: Int(min(input.mDataByteSize, output.mDataByteSize)))
         }
         buffer = copy
+        start =
+            hostTime.map(AVAudioTime.seconds(forHostTime:))
+            ?? HostClock.now - Double(copy.frameLength) / format.sampleRate
     }
 
     var seconds: Double { Double(buffer.frameLength) / buffer.format.sampleRate }
@@ -38,8 +46,40 @@ struct CapturedAudio: @unchecked Sendable {
     }
 }
 
-/// A running capture. Sound arrives in `audio` until `stop()` is called.
+/// The clock audio devices stamp their sound with. Both speakers share it.
+enum HostClock {
+    /// Seconds since an arbitrary moment.
+    static var now: Double { AVAudioTime.seconds(forHostTime: mach_absolute_time()) }
+}
+
+/// Passes sound from a capture callback to `audio` and remembers when it last did.
+final class AudioSink: Sendable {
+    let audio: AsyncStream<CapturedAudio>
+    private let continuation: AsyncStream<CapturedAudio>.Continuation
+    /// Host time, or 0 before the first sound. Atomic so the audio thread never waits.
+    private let lastArrival = Atomic<UInt64>(0)
+
+    init() {
+        (audio, continuation) = AsyncStream.makeStream()
+    }
+
+    var lastSound: Double? {
+        let time = lastArrival.load(ordering: .relaxed)
+        return time == 0 ? nil : AVAudioTime.seconds(forHostTime: time)
+    }
+
+    func yield(_ chunk: CapturedAudio) {
+        lastArrival.store(mach_absolute_time(), ordering: .relaxed)
+        continuation.yield(chunk)
+    }
+
+    func finish() { continuation.finish() }
+}
+
+/// A running capture. Sound arrives in `sink.audio` until `stop()` is called.
 protocol Capture: AnyObject {
-    var audio: AsyncStream<CapturedAudio> { get }
+    var sink: AudioSink { get }
+    /// False once the device it was opened on has changed. It then has to be opened again.
+    var isOnCurrentDevice: Bool { get }
     func stop()
 }

@@ -20,7 +20,7 @@ public struct CallTracker: Sendable {
         case idle
         case countdown(startedAt: Duration)
         case listening
-        /// The user chose to keep CallCue out of this call.
+        /// The user chose to keep CallCue out of this call, or out of one that may be going on.
         case skipped
     }
 
@@ -35,6 +35,10 @@ public struct CallTracker: Sendable {
     private let countdown: Duration
     private let endGrace: Duration
     private var lastActive: Duration = .zero
+    /// Whether the last check saw activity or could not tell.
+    private var mayBeInCall = false
+    /// Set while skipping a call that detection has not seen for itself.
+    private var isUnconfirmed = false
 
     public init(countdown: Duration = .seconds(3), endGrace: Duration = .seconds(2)) {
         self.countdown = countdown
@@ -43,8 +47,10 @@ public struct CallTracker: Sendable {
 
     /// - Parameter now: Time on any monotonic clock, consistent between calls.
     public mutating func update(_ activity: CallActivity, now: Duration) -> Event? {
-        if activity.usesMicrophone || activity.playsAudio {
+        mayBeInCall = activity.usesMicrophone || activity.playsAudio
+        if mayBeInCall {
             lastActive = now
+            isUnconfirmed = false
         }
 
         if phase == .idle {
@@ -56,6 +62,10 @@ public struct CallTracker: Sendable {
         if now - lastActive >= endGrace {
             let wasListening = phase == .listening
             phase = .idle
+            if isUnconfirmed {
+                isUnconfirmed = false
+                return nil
+            }
             return .callEnded(wasListening: wasListening)
         }
 
@@ -64,6 +74,23 @@ public struct CallTracker: Sendable {
             return .listeningStarted
         }
         return nil
+    }
+
+    /// Call instead of `update` when the activity could not be read. Not knowing is not silence, so
+    /// it must not end a call.
+    public mutating func activityUnknown(now: Duration) {
+        mayBeInCall = true
+        lastActive = now
+    }
+
+    /// Keeps CallCue out after the user stopped listening by hand, until any call has ended. Unlike
+    /// `skipCurrentCall()` it also covers a call that detection has missed so far.
+    public mutating func skipAfterManualStop() {
+        if phase == .idle {
+            guard mayBeInCall else { return }
+            isUnconfirmed = true
+        }
+        phase = .skipped
     }
 
     /// Keeps CallCue out of the current call, whether it is counting down or already listening.

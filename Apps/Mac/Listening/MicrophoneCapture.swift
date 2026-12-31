@@ -15,16 +15,16 @@ enum MicrophoneError: LocalizedError {
 
 /// Captures the user's own voice.
 final class MicrophoneCapture: Capture {
-    let audio: AsyncStream<CapturedAudio>
+    let sink = AudioSink()
 
-    private let continuation: AsyncStream<CapturedAudio>.Continuation
+    private let deviceUID: String
     private let engine = AVAudioEngine()
     private var isTapInstalled = false
 
     init() throws {
-        (audio, continuation) = AsyncStream.makeStream()
         // Without a real microphone the engine raises an exception instead of throwing.
-        guard try Self.isMicrophoneConnected() else { throw MicrophoneError.notConnected }
+        guard let uid = try Self.connectedMicrophone() else { throw MicrophoneError.notConnected }
+        deviceUID = uid
         let format = engine.inputNode.inputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw MicrophoneError.notConnected
@@ -32,7 +32,7 @@ final class MicrophoneCapture: Capture {
         do {
             try engine.inputNode.installAudioTap(
                 onBus: 0, bufferSize: 4096, format: format,
-                tapProvider: Self.receiver(sink: continuation))
+                tapProvider: Self.receiver(sink: sink))
             isTapInstalled = true
             engine.prepare()
             try engine.start()
@@ -44,18 +44,23 @@ final class MicrophoneCapture: Capture {
 
     deinit { stop() }
 
-    /// With no microphone attached, macOS can pick CallCue's own tap device as the default input.
-    private static func isMicrophoneConnected() throws -> Bool {
+    /// The engine stops itself when the device's sample rate or channel count changes.
+    var isOnCurrentDevice: Bool {
+        engine.isRunning && (try? Self.connectedMicrophone()) == deviceUID
+    }
+
+    /// The UID of the default microphone. With none attached, macOS can pick CallCue's own tap device as the default input.
+    private static func connectedMicrophone() throws -> String? {
         let device = try AudioObjectID.system.read(
             kAudioHardwarePropertyDefaultInputDevice, initial: AudioObjectID(0))
-        guard device != kAudioObjectUnknown else { return false }
-        return try !device.readString(kAudioDevicePropertyDeviceUID)
-            .hasPrefix(ProcessTapCapture.deviceUIDPrefix)
+        guard device != kAudioObjectUnknown else { return nil }
+        let uid = try device.readString(kAudioDevicePropertyDeviceUID)
+        return uid.hasPrefix(ProcessTapCapture.deviceUIDPrefix) ? nil : uid
     }
 
     /// Asks only when there is a microphone to use.
     static func requestAccess() async throws {
-        guard try isMicrophoneConnected() else { throw MicrophoneError.notConnected }
+        guard try connectedMicrophone() != nil else { throw MicrophoneError.notConnected }
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
             throw MicrophoneError.notAllowed
         }
@@ -63,11 +68,13 @@ final class MicrophoneCapture: Capture {
 
     /// Built outside any actor because the audio engine calls it on its own thread.
     private static func receiver(
-        sink: AsyncStream<CapturedAudio>.Continuation
+        sink: AudioSink
     ) -> @Sendable (AVReadOnlyAudioPCMBuffer, AVAudioTime) -> Void {
-        { buffer, _ in
+        { buffer, time in
             let chunk = buffer.withUnsafeAudioBufferList {
-                CapturedAudio(copying: $0, format: buffer.format)
+                CapturedAudio(
+                    copying: $0, format: buffer.format,
+                    hostTime: time.isHostTimeValid ? time.hostTime : nil)
             }
             if let chunk { sink.yield(chunk) }
         }
@@ -78,6 +85,6 @@ final class MicrophoneCapture: Capture {
         if isTapInstalled { engine.inputNode.removeTap(onBus: 0) }
         isTapInstalled = false
         engine.stop()
-        continuation.finish()
+        sink.finish()
     }
 }

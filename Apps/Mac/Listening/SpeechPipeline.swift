@@ -1,4 +1,5 @@
 import AVFAudio
+import CallCueCore
 import Speech
 
 enum SpeechError: LocalizedError {
@@ -16,15 +17,16 @@ enum SpeechError: LocalizedError {
 /// Turns one speaker's sound into text on this Mac. Each speaker needs a separate run.
 enum SpeechPipeline {
     struct Update: Sendable {
-        /// Seconds since this speaker's sound began.
+        /// Seconds since listening started, by when the words were spoken.
         let start: Double
         let text: String
         let isFinal: Bool
     }
 
     /// Runs until `audio` ends and its last words are recognized.
+    /// - Parameter origin: When listening started, on `HostClock`.
     static func run(
-        audio: AsyncStream<CapturedAudio>,
+        audio: AsyncStream<CapturedAudio>, origin: Double,
         onLevel: @escaping @Sendable (_ peak: Float, _ seconds: Double) async -> Void,
         onUpdate: @escaping @Sendable (Update) async -> Void
     ) async throws {
@@ -32,7 +34,9 @@ enum SpeechPipeline {
             let locale = await SpeechTranscriber.supportedLocale(
                 equivalentTo: Locale(identifier: "zh_TW"))
         else { throw SpeechError.languageUnavailable }
-        let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+        var preset = SpeechTranscriber.Preset.progressiveTranscription
+        preset.attributeOptions.insert(.audioTimeRange)
+        let transcriber = SpeechTranscriber(locale: locale, preset: preset)
         if let request = try await AssetInventory.assetInstallationRequest(
             supporting: [transcriber])
         {
@@ -51,7 +55,7 @@ enum SpeechPipeline {
                 for try await result in transcriber.results {
                     await onUpdate(
                         Update(
-                            start: result.range.start.seconds,
+                            start: start(of: result),
                             text: String(result.text.characters),
                             isFinal: result.isFinal))
                 }
@@ -59,14 +63,24 @@ enum SpeechPipeline {
             group.addTask {
                 defer { inputBuilder.finish() }
                 var converter: SpeechFormatConverter?
+                var timeline = SoundTimeline()
+                var start: Double?
                 for await chunk in audio {
                     await onLevel(chunk.peak, chunk.seconds)
                     if converter?.source != chunk.buffer.format {
                         converter = try SpeechFormatConverter(
                             from: chunk.buffer.format, to: format)
                     }
-                    if let input = try converter?.convert(chunk.buffer) {
-                        inputBuilder.yield(input)
+                    let time = max(0, chunk.start - origin)
+                    start = timeline.add(start: time, seconds: chunk.seconds) ?? start
+                    if let buffer = try converter?.convert(chunk.buffer) {
+                        inputBuilder.yield(
+                            AnalyzerInput(
+                                buffer: buffer,
+                                bufferStartTime: start.map {
+                                    CMTime(seconds: $0, preferredTimescale: 48000)
+                                }))
+                        start = nil
                     }
                 }
             }
@@ -88,6 +102,13 @@ enum SpeechPipeline {
             }
         }
     }
+
+    /// When the first word was spoken. The range of the whole result also covers the silence before
+    /// it, which would sort an answer ahead of the question.
+    private static func start(of result: SpeechTranscriber.Result) -> Double {
+        let firstWord = result.text.runs.lazy.compactMap(\.audioTimeRange).first
+        return (firstWord ?? result.range).start.seconds
+    }
 }
 
 /// Resamples captured sound for speech recognition.
@@ -105,7 +126,7 @@ private struct SpeechFormatConverter {
         self.converter = converter
     }
 
-    func convert(_ buffer: AVAudioPCMBuffer) throws -> AnalyzerInput? {
+    func convert(_ buffer: AVAudioPCMBuffer) throws -> AVAudioPCMBuffer? {
         let ratio = target.sampleRate / source.sampleRate
         let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 16
         guard let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else {
@@ -120,6 +141,6 @@ private struct SpeechFormatConverter {
             return pending
         }
         if let failure { throw failure }
-        return output.frameLength > 0 ? AnalyzerInput(buffer: output) : nil
+        return output.frameLength > 0 ? output : nil
     }
 }
