@@ -9,7 +9,7 @@ A personal tool, not for sale. "CallCue" is a working name.
 ## How it will work
 
 1. You put on a headset and call a friend using LINE for Mac.
-2. CallCue detects the call and starts listening after a 3-second countdown. Click "Not this call" to keep it out. Once it is listening, "Stop" keeps the words, and "Not this call" asks before it deletes them. Closing the window does not stop CallCue: it stays in the menu bar until you quit it, and the window opens again when the next call is detected.
+2. CallCue detects the call and starts listening after a 3-second countdown. Click "Not this call" to keep it out. Once it is listening, "Stop" keeps the words, and "Not this call" asks before it deletes them. Closing the window does not stop CallCue: it stays in the menu bar until you quit it, and its window comes to the front when a call is detected.
 3. After you hang up, it lists the plans you made. CallCue's interface is in Traditional Chinese; this is a translation:
 
 ```
@@ -24,7 +24,7 @@ Badminton · Wed 12/30 18:30
 
 4. Nothing reaches your calendar until you click "Add". Suggestions you haven't handled stay in a menu bar list until the date of the plan has passed.
 
-Listening and plan detection both run on the Mac. Audio and the transcript are never saved. For now the transcript stays in memory until the next call that begins more than a minute later, or until you clear it or quit; discarding it once the plans have been extracted is not built yet.
+Listening and plan detection both run on the Mac. Audio and the transcript are never saved. For now the transcript stays in memory until CallCue starts listening to the next call, if that is more than a minute later, or until you clear it or quit; discarding it once the plans have been extracted is not built yet.
 
 ## Rules for the first version
 

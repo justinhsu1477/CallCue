@@ -58,8 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shows a call that is about to be heard, because macOS can hide the menu bar icon and the user
     /// can only decline a call they know about (ADR-0003). The keyboard stays with the other app.
     private func showWindow() {
-        guard Self.mainWindow?.isVisible != true else { return }
-        EnvironmentValues().openWindow(id: Self.mainWindowID)
+        if Self.mainWindow?.isVisible != true {
+            EnvironmentValues().openWindow(id: Self.mainWindowID)
+        }
+        // Also when it was open, because another app may cover it.
         Self.mainWindow?.orderFrontRegardless()
     }
 

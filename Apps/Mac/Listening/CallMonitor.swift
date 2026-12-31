@@ -20,7 +20,7 @@ final class CallMonitor {
     /// Why listening ended without the user or a hang-up. Stays until the next call.
     private(set) var stopReason: String?
     private(set) var devices = AudioDevices()
-    /// Called when a countdown begins, so that the call can be shown to the user in time.
+    /// Called once per call, when its countdown begins, so that the user sees the call in time.
     @ObservationIgnored var onCountdown: () -> Void = {}
 
     private let processes: SourceProcesses
@@ -65,6 +65,7 @@ final class CallMonitor {
 
     private func checkForCall() {
         let now = clock.now - startedAt
+        let wasIdle = phase == .idle
         do {
             let event = tracker.update(try processes.activity(), now: now)
             // The user is in charge of this call. Skipping it keeps detection from starting again
@@ -74,6 +75,8 @@ final class CallMonitor {
             if problem != nil { logger.notice("Calls can be detected again") }
             problem = nil
             if let event { handle(event) }
+            // A failed check starts the countdown over without an idle phase. That is the same call.
+            if wasIdle, case .countdown = phase { onCountdown() }
         } catch {
             let event = tracker.activityUnknown(now: now)
             phase = tracker.phase
@@ -138,8 +141,6 @@ final class CallMonitor {
             logger.notice("Call detected")
             stoppedCurrentCall = false
             stopReason = nil
-            // The user already knows about a call they listen to by hand.
-            if !isManual { onCountdown() }
         case .listeningStarted:
             session.start()
         case .callLost:
