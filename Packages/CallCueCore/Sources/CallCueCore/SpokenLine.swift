@@ -130,8 +130,12 @@ extension SpokenLine {
     var mayMove: Bool {
         declines || SpokenReply(text).givesReason && !startsWithYes || returnsToEarlier || callsOff
             || text.contains(/改|換|不然|還是|挪|移|提早|提前/)
-            // "不對，是禮拜五" moves it. "不對啊，那間關了" is about something else.
-            || !(days.isEmpty && times.isEmpty) && text.contains(/(?:^|[^對])不對/)
+    }
+
+    /// Whether it may correct a day or time, as in "不對，是禮拜五". "不對啊，那間晚上十點就關門" looks the
+    /// same, so this only tells that two reports are one plan and never takes a day away.
+    var isCorrection: Bool {
+        !(days.isEmpty && times.isEmpty) && text.contains(/(?:^|[^對])不對/)
     }
 
     /// Whether it drops the whole plan.

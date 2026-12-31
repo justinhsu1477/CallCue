@@ -84,7 +84,7 @@ public struct PlanDraft: Sendable {
         let new = days(later).subtracting(old)
         guard !old.isEmpty, !new.isEmpty else { return nil }
         // The refusal that led to the next day is often the last line of the earlier report.
-        let mayMove = lines[end...later.upperBound].contains(where: \.mayMove)
+        let mayMove = lines[end...later.upperBound].contains { $0.mayMove || $0.isCorrection }
         // "那明天見" at the end repeats the first plan. Without a word of the second it is one plan.
         let isShared = !days(later).isDisjoint(with: old)
         let isAccepted = later.contains { index in
