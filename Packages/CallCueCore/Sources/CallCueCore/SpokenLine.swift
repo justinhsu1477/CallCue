@@ -129,7 +129,7 @@ extension SpokenLine {
     /// Whether it may move the plan or speaks against what was agreed.
     var mayMove: Bool {
         declines || SpokenReply(text).givesReason && !startsWithYes || returnsToEarlier || callsOff
-            || text.contains(/改|換|不然|還是|挪|移|提早|提前/)
+            || text.contains(/改|換|不然|還是|挪|移|提早|提前|(?:^|[^對])不對/)
     }
 
     /// Whether it drops the whole plan.

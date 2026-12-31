@@ -159,10 +159,12 @@ struct PlanReading {
                         && ($0.line < index || $0.range.upperBound <= shift.range.lowerBound)
                 }
                 guard range.contains(index), let base else { continue }
+                // "早一個小時" from 00:30 is the day before, so nothing is left of it.
+                let readings = base.readings.compactMap { $0.adding(minutes: shift.minutes) }
+                guard !readings.isEmpty else { continue }
                 times.append(
                     .init(
-                        line: index,
-                        readings: base.readings.compactMap { $0.adding(minutes: shift.minutes) },
+                        line: index, readings: readings,
                         range: shift.range, words: String(line.text[shift.range.lowerBound...]),
                         isShift: true, isWeak: !shift.isMove(in: line)))
             }
