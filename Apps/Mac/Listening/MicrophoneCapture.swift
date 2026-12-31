@@ -17,8 +17,8 @@ enum MicrophoneError: LocalizedError {
 final class MicrophoneCapture: Capture {
     let sink = AudioSink()
 
-    let statedRate: Double
-    private let device: AudioObjectID
+    let device: CaptureDevice
+    var statedRate: Double { device.rate }
     private let engine = AVAudioEngine()
     private var isTapInstalled = false
 
@@ -27,9 +27,8 @@ final class MicrophoneCapture: Capture {
         guard let microphone = try Self.connectedMicrophone() else {
             throw MicrophoneError.notConnected
         }
-        device = microphone
         let format = engine.inputNode.inputFormat(forBus: 0)
-        statedRate = format.sampleRate
+        device = CaptureDevice(id: microphone, rate: format.sampleRate)
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw MicrophoneError.notConnected
         }
@@ -50,7 +49,7 @@ final class MicrophoneCapture: Capture {
 
     /// The engine stops itself when the device's sample rate or channel count changes.
     var isOnCurrentDevice: Bool {
-        engine.isRunning && (try? Self.connectedMicrophone()) == device
+        engine.isRunning && (try? Self.connectedMicrophone()) == device.id
     }
 
     /// The default microphone. With none attached, macOS can pick CallCue's own tap device as the default input.
@@ -78,7 +77,7 @@ final class MicrophoneCapture: Capture {
             let chunk = buffer.withUnsafeAudioBufferList {
                 CapturedAudio(
                     copying: $0, format: buffer.format,
-                    hostTime: time.isHostTimeValid ? time.hostTime : nil)
+                    hostTime: time.isHostTimeValid ? HostClock.plausible(time.hostTime) : nil)
             }
             if let chunk { sink.yield(chunk) }
         }

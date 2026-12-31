@@ -69,7 +69,11 @@ extension ListeningSession {
             guard isListening else { return nil }
             return "\(speaker.label)的聲音停了。\(problem)\nCallCue 會自動重試，接上後繼續聽。"
         case .wordless:
-            return "有收到\(speaker.label)的聲音，但一直聽不出文字。可能是雜音太大、聲音太小或變調。請檢查耳機，或把耳機重新接上。"
+            guard isListening else { return nil }
+            return """
+                有收到\(speaker.label)的聲音，但聽不出文字。可能是背景聲音或音樂，那就不用處理。
+                如果有人在講話，可能是雜音太大、聲音太小或變調。請檢查耳機，或把耳機重新接上。
+                """
         case .silent: break
         }
         if channel.wasHeardBefore {

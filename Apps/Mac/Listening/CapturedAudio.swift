@@ -48,16 +48,17 @@ struct CapturedAudio: @unchecked Sendable {
         mixed.frameLength = buffer.frameLength
         let channels = Int(buffer.format.channelCount)
         let isInterleaved = buffer.format.isInterleaved
+        func value(_ channel: Int, _ sample: Int) -> Float {
+            isInterleaved
+                ? input[0][sample * channels + channel] : input[channel][sample * buffer.stride]
+        }
+        func strength(_ channel: Int) -> Float {
+            (0..<samples).reduce(0) { max($0, abs(value(channel, $1))) }
+        }
         var loudest: Float = 0
         for sample in 0..<samples {
             var sum: Float = 0
-            for channel in 0..<channels {
-                let value =
-                    isInterleaved
-                    ? input[0][sample * channels + channel]
-                    : input[channel][sample * buffer.stride]
-                sum += value
-            }
+            for channel in 0..<channels { sum += value(channel, sample) }
             output[sample] = sum
             loudest = max(loudest, abs(sum))
         }
@@ -67,6 +68,11 @@ struct CapturedAudio: @unchecked Sendable {
         if loudest > limit {
             let gain = limit / loudest
             for sample in 0..<samples { output[sample] *= gain }
+        } else if loudest < limit / 2 {
+            // The channels cancel each other out, as with two microphones of opposite polarity.
+            // Takes the first strong one, so that equal ones do not take turns.
+            let strong = (0..<channels).first { strength($0) > limit * 0.7 } ?? 0
+            for sample in 0..<samples { output[sample] = value(strong, sample) }
         }
         return mixed
     }
@@ -87,6 +93,11 @@ struct CapturedAudio: @unchecked Sendable {
 enum HostClock {
     /// Seconds since an arbitrary moment.
     static var now: Double { AVAudioTime.seconds(forHostTime: mach_absolute_time()) }
+
+    /// - Returns: Nil for a time stamp that cannot be right, because sound arrives within moments.
+    static func plausible(_ hostTime: UInt64) -> UInt64? {
+        abs(AVAudioTime.seconds(forHostTime: hostTime) - now) < 5 ? hostTime : nil
+    }
 }
 
 /// Passes sound from a capture callback to `audio` and remembers when it last did.
@@ -113,11 +124,18 @@ final class AudioSink: Sendable {
     func finish() { continuation.finish() }
 }
 
+/// The device a capture was opened on, and the rate it stated then.
+struct CaptureDevice: Equatable {
+    let id: AudioObjectID
+    let rate: Double
+}
+
 /// A running capture. Sound arrives in `sink.audio` until `stop()` is called.
 protocol Capture: AnyObject {
     var sink: AudioSink { get }
     /// False once the device it was opened on has changed. It then has to be opened again.
     var isOnCurrentDevice: Bool { get }
+    var device: CaptureDevice { get }
     /// The sample rate the system states, which can be wrong.
     var statedRate: Double { get }
     func stop()

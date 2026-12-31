@@ -9,24 +9,24 @@ public struct CallTranscript: Sendable {
     }
 
     /// A gap this short is more likely an interruption than a new call.
-    private static let longestGap = 60.0
+    private static let longestGap = Duration.seconds(60)
 
     public private(set) var parts: [Part] = []
-    private var endedAt: Double?
+    /// On a clock that keeps running while the Mac sleeps, or an old call would look recent.
+    private var endedAt: ContinuousClock.Instant?
 
     public init() {}
 
     public var isEmpty: Bool { parts.allSatisfy(\.transcript.isEmpty) }
 
     /// Begins a new part. The earlier ones stay when listening ended only a moment ago.
-    /// - Parameter now: Seconds on any monotonic clock, the same one as in `end`.
-    public mutating func start(_ id: Int, at now: Double) {
+    public mutating func start(_ id: Int, at now: ContinuousClock.Instant) {
         if let endedAt, now - endedAt > Self.longestGap { parts = [] }
         endedAt = nil
         parts.append(Part(id: id))
     }
 
-    public mutating func end(at now: Double) {
+    public mutating func end(at now: ContinuousClock.Instant) {
         endedAt = now
     }
 
@@ -36,7 +36,8 @@ public struct CallTranscript: Sendable {
         parts[index].transcript.add(line, isFinal: isFinal)
     }
 
-    /// Forgets all words. Only a part still being listened to takes new ones.
+    /// Forgets all words. Only a part still being listened to takes new ones, and recognition has to
+    /// start again for it, because an unfinished sentence would bring its old words back.
     public mutating func clear() {
         parts = endedAt == nil ? parts.suffix(1).map { Part(id: $0.id) } : []
     }

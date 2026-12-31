@@ -4,7 +4,8 @@
 /// macOS reports no error when system audio recording is not allowed. The samples are simply zero.
 public struct SignalWatch: Sendable {
     public private(set) var hasHeardSound = false
-    /// True once there was a lot of sound without a word. The next word clears it.
+    /// True once there was a lot of sound without a word. The next word clears it, and so does a
+    /// while without such sound.
     public private(set) var lacksWords = false
 
     private let patience: Double
@@ -21,6 +22,8 @@ public struct SignalWatch: Sendable {
     private let loud: Float = 0.1
     /// A pause this short still belongs to the speech before it.
     private let pause = 1.0
+    /// After this long without speech, whatever was not understood is over.
+    private let forgetAfter = 10.0
 
     /// The quietest moments of this and the previous few seconds. Speech has gaps, so they show the
     /// steady noise around it.
@@ -50,7 +53,9 @@ public struct SignalWatch: Sendable {
         watchForWords(peak: peak, seconds: seconds)
     }
 
-    public mutating func addWords() {
+    public mutating func addWords() { startOver() }
+
+    private mutating func startOver() {
         wordlessSeconds = 0
         lacksWords = false
     }
@@ -75,5 +80,6 @@ public struct SignalWatch: Sendable {
             wordlessSeconds = max(0, wordlessSeconds - seconds / 2)
         }
         if wordlessSeconds >= wordPatience { lacksWords = true }
+        if secondsSinceSpeech >= forgetAfter { startOver() }
     }
 }

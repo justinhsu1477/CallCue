@@ -10,6 +10,7 @@ final class ProcessTapCapture: Capture {
     let sink = AudioSink()
 
     private var outputID = AudioObjectID(kAudioObjectUnknown)
+    var device: CaptureDevice { CaptureDevice(id: outputID, rate: openedFormat.mSampleRate) }
     private(set) var statedRate = 0.0
     private var openedFormat = AudioStreamBasicDescription()
     private var tapID = AudioObjectID(kAudioObjectUnknown)
@@ -116,7 +117,8 @@ final class ProcessTapCapture: Capture {
             guard let tapped = buffers.last else { return }
             var list = AudioBufferList(mNumberBuffers: 1, mBuffers: tapped)
             let time = inputTime.pointee
-            let hostTime = time.mFlags.contains(.hostTimeValid) ? time.mHostTime : nil
+            let hostTime =
+                time.mFlags.contains(.hostTimeValid) ? HostClock.plausible(time.mHostTime) : nil
             if let chunk = CapturedAudio(copying: &list, format: format, hostTime: hostTime) {
                 sink.yield(chunk)
             }
