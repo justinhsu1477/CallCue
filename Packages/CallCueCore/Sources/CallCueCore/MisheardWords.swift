@@ -8,7 +8,10 @@ enum MisheardWords {
         text
             // "12 月 25 號" and "7 點 半" are one word each. A space before punctuation is never meant.
             .replacing(/([0-9])\s+([年月日號点點分])/) { $0.output.1 + $0.output.2 }
-            .replacing(/([年月點点])\s+([0-9半])/) { $0.output.1 + $0.output.2 }
+            // "3點 5個人" is three o'clock and five people.
+            .replacing(/([年月點点])\s+([0-9]{1,2}|半)(?!\s*(?:[0-9個位人名]|小時))/) {
+                $0.output.1 + $0.output.2
+            }
             .replacing(/\s+([，,。！!？?、；;])/) { $0.output.1 }
             // A pause can leave the punctuation that ended the line before.
             .replacing(/^\s*[，,。、；;]+(?=.)/, with: "")
@@ -20,14 +23,11 @@ enum MisheardWords {
                 $0.output.1 + $0.output.2 + $0.output.3
             }
             // "七點…半" is heard as "7:00半" and "7:半".
-            .replacing(/([0-9]):(?:00)?\s*半/) { $0.output.1 + "點半" }
-            // Not in "看見麵包" or "看見麵店".
-            .replacing(/見麵(?![包粉店攤條糰線館])/, with: "見面")
+            .replacing(/([0-9]):(?:00)?\s*半(?!個|小時)/) { $0.output.1 + "點半" }
+            // Not in "看見麵包".
+            .replacing(/(^|[^看])見麵/) { $0.output.1 + "見面" }
             .replacing("節運站", with: "捷運站")
-            .replacing(/(^|[^肉湯拉])麵(?=[試談])/) { $0.output.1 + "面" }
-            .replacing(/對麵(?![包粉店攤條糰線館])/, with: "對面")
             .replacing("宿捨", with: "宿舍")
-            .replacing(/迴(?=[家來去國臺台])/, with: "回")
             // Not in "餵狗" or "餵小孩".
             .replacing(/^\s*餵(?=$|[，,。.！!？?、\s]|你好|您好|我是|我啦|哈囉)/, with: "喂")
     }

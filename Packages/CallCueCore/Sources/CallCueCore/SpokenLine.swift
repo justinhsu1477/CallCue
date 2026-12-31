@@ -7,14 +7,35 @@ struct SpokenLine {
     let days: [SpokenDate]
     let times: [SpokenTime]
 
-    /// - Parameter earlier: The days named in each line before.
-    init(
-        _ text: String, speaker: Speaker, today: PlanDay, after earlier: [[SpokenDate]] = []
-    ) {
+    let shifts: [SpokenShift]
+    /// The last period that is offered without a day or an hour, as in "早上可以" or "中午一起吃飯".
+    /// "早上我有課" offers nothing.
+    let offeredPeriod: String?
+    /// The part of the day that something moves to without an hour, as in "改下午好不好".
+    let movedPeriod: String?
+
+    /// - Parameter context: What the lines before named.
+    init(_ text: String, speaker: Speaker, today: PlanDay, context: inout DayContext) {
         self.speaker = speaker
         self.text = text
-        days = SpokenDate.all(in: text, today: today, after: earlier)
-        times = SpokenTime.all(in: text, days: days)
+        days = SpokenDate.all(in: text, today: today, context: &context)
+        let times = SpokenTime.all(in: text, days: days)
+        self.times = times
+        shifts = SpokenShift.all(in: text)
+        func withoutHour(_ periods: [(period: Substring, range: Range<String.Index>)]) -> String? {
+            periods.last { period in !times.contains { $0.range.overlaps(period.range) } }
+                .map { String($0.period) }
+        }
+        offeredPeriod = withoutHour(
+            text.matches(
+                of:
+                    /(早上|上午|中午|下午|傍晚|晚上)(?=可以|好|行|都|一起|見|吧|啊|呢|嗎|(?:出門|出發|集合)(?!的|時|前|後)|[，,。？?]|$)/
+            ).map { ($0.output.1, $0.range) })
+        movedPeriod = withoutHour(
+            text.matches(
+                of:
+                    /(?:(?:改|換|還是|不然)[^，,。？?]{0,4})?(早上|上午|中午|下午|傍晚|晚上)(?=好不好|好了|[呢嗎吧]|(?:可以|行)?[啊喔嗎]?[，,。？?！!\s]*$)/
+            ).map { ($0.output.1, $0.range) })
     }
 
     /// The period spoken right after a day, as in "禮拜五晚上", when it does not belong to another
@@ -34,22 +55,19 @@ extension SpokenLine {
         text.contains(/不是|改|換|延|挪|移|提早|提前|往後|呢|嗎|[？?]|好不好|可以|那|好了|吧|約|不然|還是|再/)
     }
 
-    /// The last period that is offered without a day or an hour, as in "早上可以" or "中午一起吃飯".
-    /// "早上我有課" offers nothing.
-    var offeredPeriod: String? {
-        text.matches(
-            of:
-                /(早上|上午|中午|下午|傍晚|晚上)(?=可以|好|行|都|一起|見|吧|啊|呢|嗎|(?:出門|出發|集合)(?!的|時|前|後)|[，,。？?]|$)/
-        ).last { match in !times.contains { $0.range.overlaps(match.range) } }
-            .map { String($0.output.1) }
-    }
-
     /// Whether the line starts by accepting what the other person just said, without a "but".
+    ///
+    /// Only a whole answer counts. "好忙喔", "對面那家" and "可以約別天嗎" accept nothing.
     var isAcceptance: Bool {
-        text.prefixMatch(
-            of:
-                /[喔哦嗯啊欸，, ]*(?:好(?![像不難多煩遠嗎可看吃玩笑])|可以(?![嗎不改])|沒問題|沒差|沒關係|行(?!不)|當然|對(?!不起|了)|都可以|我可以|就這樣|那就|了解|收到|照舊|一樣|沒變|[Oo][Kk])/
-        ) != nil && !text.contains(/可是|但是|不過|不行|沒辦法|還是|不要|不能|沒空/)
+        let answer =
+            /[喔哦嗯啊欸，, ]*(?:(?:那就|就這樣)|(?:都可以|我可以|當然好|當然|可以|好|對|行|沒問題|沒差|沒關係|了解|收到|照舊|一樣|沒變|[Oo][Kk])+(?:[啊喔哦啦呀的耶欸哇吧囉]|[，,。.！!、\s]|$|(?=[那我就你幾一禮星週下這明後今早上中晚0-9二三四五六七八九十])))/
+        guard let match = text.prefixMatch(of: answer),
+            !text.contains(/可是|但是|不過|不行|沒辦法|還是|不要|不能|沒空/)
+        else { return false }
+        // "可以晚一點嗎" asks. "好啊，幾點？" accepts first.
+        let isWhole = match.output.last.map { "啊喔哦啦呀的耶欸哇吧囉，,。.！!、 ".contains($0) } ?? false
+        let clause = text[match.range.upperBound...].prefix { !"，,。！!".contains($0) }
+        return isWhole || !clause.contains(/[嗎？?]/)
     }
 }
 
@@ -91,18 +109,20 @@ struct SpokenReply {
     private var isQuestion: Bool { text.contains(/[嗎？?]|要不要|好不好|一起/) }
 
     var declines: Bool {
-        text.contains(/不行|不可以|不能|沒辦法|沒空|沒時間|不方便|不在|來不及|走不開/) && !isQuestion
+        text.contains(
+            /不[太大]?(?:行|方便|[Oo][Kk])|不可以|不能|不要(?=[啦了喔啊吧，,。！!\s]|$)|沒辦法|沒有辦法|沒有?空|沒有?時間|沒有很方便|哪有空|不在|來不及|走不開/
+        ) && !isQuestion
     }
 
     /// "禮拜五可以" or "禮拜五我有空".
     var agrees: Bool {
-        text.contains(/有空|放假|休假|沒事|沒有事|沒班|方便|可以|沒問題|好啊|好喔|[Oo][Kk]/)
+        text.contains(/(?:^|[^沒不哪])(?:有空|方便|可以|[Oo][Kk])|放假|休假|沒事|沒有事|沒班|沒問題|好啊|好喔/)
             && !declines && !isQuestion
     }
 
     /// "我要加班" and "我爸媽要來". Only a refusal when it answers a suggestion.
     var givesReason: Bool {
-        text.contains(/我(?!們|看|想).*?(?:要|有|得)|有事|有約/) && !agrees && !isQuestion
+        text.contains(/我(?!們|看|想).*?(?:要|有|得)|有事|有約|約人|約了人/) && !agrees && !isQuestion
             && !text.contains(/也要|[好行]|沒關係|了解/)
     }
 }
@@ -111,13 +131,19 @@ struct SpokenReply {
 struct SpokenShift {
     let days: Int
     let minutes: Int
-    let start: String.Index
+    let range: Range<String.Index>
+    /// "隔天" and "前一天" name another day beside the last one. "晚一天" moves it.
+    var isNeighbour = false
 
     static func all(in text: String) -> [SpokenShift] {
         // "會晚半小時到" is being late, not a new time.
         let pattern =
-            /(提早|提前|往前(?:挪|移)?|早|順延|往後(?:延|挪|移)?|延後|延|晚)(半|[0-9]{1,2}|[一二兩三四五六七八九十]{1,3})?(個?(?:小時|鐘頭)半?|個半(?:小時|鐘頭)|分鐘|天|個?(?:禮拜|星期|週|周))(?![一二三四五六日]|[內之以]|才?到|才|下班|起床|睡|出門)/
-        return text.matches(of: pattern).compactMap { match in
+            /(提早|提前|往前(?:挪|移|推)?|早|順延|往後(?:延|挪|移|推)?|推遲|延後|延|晚|慢)(半|[0-9]{1,2}|[一二兩三四五六七八九十]{1,3})?(個?(?:小時|鐘頭)半?|個半(?:小時|鐘頭)|分鐘|天|個?(?:禮拜|星期|週|周))(?![一二三四五六日]|[內之以]|才?到|才|下班|起床|睡|出門)/
+        let neighbours = text.matches(of: /隔天|隔日|第二天|前一天/).map {
+            SpokenShift(
+                days: $0.output == "前一天" ? -1 : 1, minutes: 0, range: $0.range, isNeighbour: true)
+        }
+        let moves = text.matches(of: pattern).compactMap { match -> SpokenShift? in
             let (_, direction, amount, unit) = match.output
             // "晚個小時" is one hour. "早天" is nothing.
             guard amount != nil || unit.hasPrefix("個") else { return nil }
@@ -136,7 +162,8 @@ struct SpokenShift {
             }
             guard days + minutes > 0 else { return nil }
             return SpokenShift(
-                days: sign * days, minutes: sign * minutes, start: match.range.lowerBound)
+                days: sign * days, minutes: sign * minutes, range: match.range)
         }
+        return neighbours + moves
     }
 }

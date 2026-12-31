@@ -18,7 +18,10 @@ public struct Plan: Codable, Hashable, Sendable {
     public private(set) var time: PlanTime?
 
     /// Returns nil when the call names no day for the plan.
-    init?(_ draft: PlanDraft, _ outcome: PlanOutcome, others: [PlanOutcome]) {
+    init?(
+        _ draft: PlanDraft, _ outcome: PlanOutcome,
+        others: [(draft: PlanDraft, outcome: PlanOutcome)]
+    ) {
         let days = draft.days(outcome, others: others)
         guard !days.isEmpty else { return nil }
         self.days = days
@@ -100,13 +103,14 @@ public struct FoundPlan: Sendable {
 /// Everything worth telling the user about one finished call.
 public struct CallPlans: Sendable {
     public let plans: [Plan]
-    /// Titles of plans whose day could not be worked out.
+    /// Titles of plans whose day could not be worked out, or that share the time of another plan.
     public let undated: [String]
 
     /// - Parameter settled: Each draft with how it ended in the call.
     public init(_ settled: [(draft: PlanDraft, outcome: PlanOutcome)]) {
         var kept: [(draft: PlanDraft, plan: Plan)] = []
-        var undated: [PlanDraft] = []
+        var undated: [(draft: PlanDraft, ending: PlanOutcome.Ending)] = []
+        var mentioned: [PlanDraft] = []
         for (index, (draft, outcome)) in settled.enumerated() {
             let others = settled.indices.filter { $0 != index }.map { settled[$0] }
                 .filter { $0.outcome.ending != .fellThrough }
@@ -114,38 +118,50 @@ public struct CallPlans: Sendable {
                 outcome.ending != .fellThrough
                     || draft.isConfirmedAtTheEnd(outcome, others: others)
             else { continue }
-            guard let plan = Plan(draft, outcome, others: others.map(\.outcome)) else {
-                undated.append(draft)
+            guard let plan = Plan(draft, outcome, others: others) else {
+                undated.append((draft, outcome.ending))
                 continue
             }
-            let same = kept.firstIndex {
+            let whole = kept.firstIndex {
                 draft.isDetail(outcome, on: plan.days, of: $0.plan, in: $0.draft)
-                    || Self.isSame($0.plan, plan, areClose: $0.draft.isClose(to: draft))
+                    || $0.draft.found.hasSameTitle(as: draft.found)
+                        && Self.isSame($0.plan, plan, areClose: $0.draft.isClose(to: draft))
             }
-            if let same {
-                // Of two reports of one plan, the one about more of the call knows its title better.
-                let (old, new) = (kept[same].draft.found.lines, draft.found.lines)
-                if outcome.ending != .detail, old != new, !plan.title.contains(/見面|碰面|會面/),
-                    new.lowerBound <= old.lowerBound, old.upperBound <= new.upperBound
-                {
-                    var wider = plan
-                    wider.fillIn(from: kept[same].plan)
-                    kept[same] = (draft, wider)
-                } else {
-                    kept[same].plan.fillIn(from: plan)
-                }
-            } else {
+            // Two things at one time are one event with the title of the longer talk. The other one is
+            // mentioned.
+            let twin = kept.firstIndex { Self.isSame($0.plan, plan, areClose: false) }
+            guard let same = whole ?? twin else {
                 kept.append((draft, plan))
+                continue
+            }
+            let (old, new) = (kept[same].draft.found.lines, draft.found.lines)
+            let isWider =
+                outcome.ending != .detail && old != new && !plan.title.contains(/見面|碰面|會面/)
+                && new.lowerBound <= old.lowerBound && old.upperBound <= new.upperBound
+            if whole == nil, outcome.ending != .detail {
+                mentioned.append(isWider ? kept[same].draft : draft)
+            }
+            if isWider {
+                var wider = plan
+                wider.fillIn(from: kept[same].plan)
+                kept[same] = (draft, wider)
+            } else {
+                kept[same].plan.fillIn(from: plan)
             }
         }
         plans = kept.map(\.plan).sorted { $0.days[0] < $1.days[0] }
-        // The model sometimes reports a part of a plan as a second one without a day.
-        self.undated = undated.filter { draft in
-            !draft.isVague && !draft.isPast && !kept.contains { $0.draft.isClose(to: draft) }
-        }.map(\.title)
+        // The model sometimes reports one plan twice, once without a day. Any other plan is mentioned.
+        let withoutDay = undated.filter { draft, ending in
+            !draft.isVague && !draft.isPast
+                && !kept.contains {
+                    $0.draft.isClose(to: draft)
+                        && (ending == .detail || $0.draft.found.hasSameTitle(as: draft.found))
+                }
+        }.map(\.draft)
+        self.undated = (withoutDay + mentioned.filter { !$0.isNameless }).map(\.title)
     }
 
-    /// Whether the model reported one plan twice, such as an exhibition and the coffee after it.
+    /// Whether two suggestions fall together: on the same day, and at the same time if both have one.
     private static func isSame(_ a: Plan, _ b: Plan, areClose: Bool) -> Bool {
         guard a.days == b.days else { return false }
         if let timeA = a.time, let timeB = b.time {

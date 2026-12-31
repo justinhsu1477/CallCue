@@ -22,10 +22,17 @@ struct PlanDetector {
     ) async throws -> CallPlans {
         let transcript = transcript.withWholeSentences
         var settled: [(draft: PlanDraft, outcome: PlanOutcome)] = []
-        for draft in PlanDraft.all(try await find(transcript), in: transcript, today: today) {
+        for draft in await Self.read(try await find(transcript), in: transcript, on: today) {
             settled.append((draft, try await settle(draft, transcript)))
         }
         return CallPlans(settled)
+    }
+
+    /// Off the main thread, because a long call takes a moment.
+    @concurrent private static func read(
+        _ found: [FoundPlan], in transcript: Transcript, on today: PlanDay
+    ) async -> [PlanDraft] {
+        PlanDraft.all(found, in: transcript, today: today)
     }
 
     // MARK: First question
@@ -52,9 +59,12 @@ struct PlanDetector {
                     to: Self.prompt(transcript), generating: Answer.self, options: options
                 ).content
         }
-        return answer.plans.filter { 1 <= $0.firstLine && $0.firstLine <= $0.lastLine }.map {
-            FoundPlan(
-                title: $0.title, place: $0.place, lines: ($0.firstLine - 1)...($0.lastLine - 1))
+        // A wrong line number is no reason to lose a plan.
+        return answer.plans.map {
+            let first = max($0.firstLine, 1)
+            return FoundPlan(
+                title: $0.title, place: $0.place, lines: (first - 1)...(max($0.lastLine, first) - 1)
+            )
         }
     }
 

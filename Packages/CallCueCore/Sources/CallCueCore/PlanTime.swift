@@ -106,6 +106,8 @@ struct SpokenTime {
     let isDoubtful: Bool
     /// Set for "四點以後" and "六點以前".
     let limit: Limit?
+    /// "三點才下課" says when a speaker is free, not when the plan starts. "八點才到得了" suggests eight.
+    let isBusy: Bool
     let range: Range<String.Index>
 
     enum Limit { case after, before }
@@ -124,9 +126,10 @@ struct SpokenTime {
     /// Every start time in a line, in the order spoken. "七點到九點" starts at seven, so its nine
     /// is left out.
     static func all(in text: String, days: [SpokenDate]) -> [SpokenTime] {
-        // A single digit after "點" needs "分" or "零": "十二點一起吃飯" is not 12:01.
+        // A single digit after "點" needs "分" or "零": "十二點一起吃飯" is not 12:01. In "三點五個人"
+        // and "七點半小時就好" the number counts something else. "兩三點" is two or three o'clock.
         let pattern =
-            /(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))?(?:[，,、的約\s]|大概|大約|差不多)*([0-9]{1,2}|二十[一二三四]?|十[一二三四五六七八九]?|[零一二兩三四五六七八九])(?:[點点](?![心名餐])(半|一刻|三刻|[0-9]{1,2}分?|[零一二三四五六七八九]分|零[一二三四五六七八九]分?|[二三四五]?十[一二三四五六七八九]?分?)?|:([0-9]{2}))/
+            /(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))?(?:[，,、的約\s]|大概|大約|差不多)*(?:([0-9]{1,2}|十[一二]?|[一二兩三四五六七八九])\s*([、到至~-]|或|還是)?\s*)??([0-9]{1,2}|二十[一二三四]?|十[一二三四五六七八九]?|[零一二兩三四五六七八九])(?:[點点](?![心名餐])(半(?!個|小時)|一刻|三刻|[0-9]{1,2}分|[二三四五]?十[一二三四五六七八九]?分|[零一二三四五六七八九]{1,2}分|(?:[0-9]{1,2}|零[一二三四五六七八九]|[二三四五]?十[一二三四五六七八九]?)(?![0-9一二三四五六七八九十個位人名]|小時))?|:([0-9]{2}))/
         var end: String.Index?
         // Reads only the words between the days, so that "禮拜二十點" is not 20:00.
         var starts = [text.startIndex]
@@ -137,52 +140,72 @@ struct SpokenTime {
         }
         ends.append(text.endIndex)
         let matches = zip(starts, ends).flatMap { text[$0..<$1].matches(of: pattern) }
-        return matches.compactMap { match in
+        return matches.flatMap { match -> [SpokenTime] in
             defer { end = match.range.upperBound }
             if let end, text[end..<match.range.lowerBound].wholeMatch(of: /\s*[到至~～–—-]\s*/) != nil
             {
-                return nil
+                return []
             }
             let before = text[..<match.range.lowerBound].last
             // "第二點" counts reasons, not hours.
             guard before != "第" || match.output.1 != nil,
-                let hour = SpokenNumber.value(match.output.2), (0...24).contains(hour)
-            else { return nil }
+                let hour = SpokenNumber.value(match.output.4), (0...24).contains(hour)
+            else { return [] }
+            let after = text[match.range.upperBound...]
+            let isCount =
+                match.output.6 != nil && after.prefixMatch(of: /\s*(?:個|位|人|名|小時)/) != nil
             let minute: Int? =
-                switch match.output.3 ?? match.output.4 {
+                switch match.output.5 ?? match.output.6 {
                 case nil: 0
+                // Recognition writes "七點，十個人" as "7:10個人".
+                case .some where isCount: 0
                 case .some("半"): 30
                 case .some("一刻"): 15
                 case .some("三刻"): 45
                 case .some(let words):
                     SpokenNumber.value(words.last == "分" ? words.dropLast() : words)
                 }
-            guard let minute, (0..<60).contains(minute) else { return nil }
+            guard let minute, (0..<60).contains(minute) else { return [] }
 
             // "改到一點" is a time. "改一點" can also mean changing a little.
             let followsMove =
                 text[..<match.range.lowerBound].hasSuffix("改到")
                 || text[..<match.range.lowerBound].hasSuffix("改成")
             let isBareOne =
-                match.output.2 == "一" && match.output.3 == nil && match.output.4 == nil
+                match.output.4 == "一" && match.output.5 == nil && match.output.6 == nil
             let followsDay = days.contains { $0.range.upperBound == match.range.lowerBound }
             if isBareOne, match.output.1 == nil {
-                let after = text[match.range.upperBound...].first
                 // Never a time: "早一點", "快一點", "靠近一點", "一點都不", "一點點".
                 if before.map({ "早晚有快慢差了多少大小好近遠宜貴高低輕重".contains($0) }) ?? false
-                    || after.map({ "都也點点".contains($0) }) ?? false
+                    || after.first.map({ "都也點点".contains($0) }) ?? false
                 {
-                    return nil
+                    return []
                 }
             }
-            return SpokenTime(
-                hour: hour, minute: minute, period: match.output.1.map(String.init),
-                isDoubtful: isBareOne && match.output.1 == nil && !followsDay && !followsMove,
-                limit: text[match.range.upperBound...].prefixMatch(of: /\s*(?:以後|之後|過後)/) != nil
-                    ? .after
-                    : text[match.range.upperBound...].prefixMatch(of: /\s*(?:以前|之前)/) != nil
-                        ? .before : nil,
-                range: match.range)
+            let limit: Limit? =
+                after.prefixMatch(of: /\s*(?:以後|之後|過後)/) != nil
+                ? .after : after.prefixMatch(of: /\s*(?:以前|之前)/) != nil ? .before : nil
+            // "兩三點" names both hours, "兩到四點" starts at two.
+            var hours = [hour]
+            if let first = match.output.2.flatMap(SpokenNumber.value) {
+                switch match.output.3 {
+                case nil:
+                    // "十一二點" is eleven or twelve.
+                    if first % 10 + 1 == hour { hours = [first, first + 1] }
+                case .some("、"), .some("或"), .some("還是"): hours = [first, hour]
+                default: hours = [first]
+                }
+            }
+            return hours.map {
+                SpokenTime(
+                    hour: $0, minute: minute, period: match.output.1.map(String.init),
+                    isDoubtful: isBareOne && hours == [hour] && match.output.1 == nil
+                        && !followsDay && !followsMove,
+                    limit: limit,
+                    isBusy: after.prefixMatch(of: /\s*(?:多|左右)?才(?:會|能)?(?:下|回|到家|結束|忙完|有空)/)
+                        != nil,
+                    range: match.range)
+            }
         }
     }
 }

@@ -11,8 +11,9 @@ enum SpokenPlace {
         let place = (parts + spokenParts(of: answer, in: transcript)).map {
             $0.trimmingPrefix(/在|到|去/)
         }.first { place in
-            let words = SpokenLine(String(place), speaker: .user, today: today)
-            return !place.isEmpty && words.days.isEmpty && words.times.isEmpty
+            let days = SpokenDate.all(in: String(place), today: today)
+            return !place.isEmpty && days.isEmpty
+                && SpokenTime.all(in: String(place), days: days).isEmpty
                 && place.firstMatch(
                     of: /一起|大家|照舊|一樣|沒變|^(?:哪裡|哪邊|那邊|這邊|旁邊|店家|平日|早上|上午|中午|下午|傍晚|晚上)$/) == nil
                 && transcript.lines.contains { names($0.text, place, title: title) }
