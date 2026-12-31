@@ -72,7 +72,9 @@
 
 - 系統錄音要在 Info.plist 放 `NSAudioCaptureUsageDescription`，麥克風放 `NSMicrophoneUsageDescription`。
 - **用固定的開發憑證簽章。** 系統用簽章認 App；沒簽或每次不同，權限視窗可能不出現，或一直重問。（[經驗談](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
-- **憑證在，簽章仍可能失敗**（`errSecInternalComponent`）：鑰匙圈還沒允許使用私鑰。在終端機執行一次打包腳本，按「永遠允許」。（實測）
+- **憑證在，簽章仍可能失敗**（`errSecInternalComponent`）：鑰匙圈還沒允許使用私鑰。在終端機執行一次打包腳本，輸入密碼後用滑鼠按「永遠允許」，之後就不再問（實測）。「允許」只算一次；輸入密碼後按 Enter 看起來等於「允許」（從系統 log 推測，還沒實測）。
+- **簽章失敗不一定是私鑰的問題。** 打包在簽章途中被中斷，會留下 `CallCue.cstemp`，下一次簽章就出現 `invalid or unsupported format for signature`。打包腳本會先刪掉上次的產物。（實測）
+- **不測收音或權限的工作，用 `check.sh` 編出的未簽章 App 就好**，在 `.build/check-app/Build/Products/Debug/CallCue.app`，不需要打包簽章。
 - **從 Finder 或 `open` 啟動 App。** 直接在終端機執行裡面的程式，權限可能算到終端機頭上。
 - 權限視窗一律由人來按，AI agent 不代按。
 

@@ -12,20 +12,29 @@ fi
 
 app=.build/CallCue.app
 log=.build/build-app.log
-rm -rf "$app"
+product=.build/release-app/Build/Products/Release/CallCue.app
+# A build stopped while signing leaves a temporary file in the product, and signing then fails.
+rm -rf "$app" "$product"
 mkdir -p .build
 if ! xcodebuild build -project CallCue.xcodeproj -scheme CallCue -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath .build/release-app \
     CODE_SIGN_IDENTITY="$identity" >"$log" 2>&1; then
-    if grep -qE 'errSecInternalComponent|Command CodeSign failed' "$log"; then
-        echo "Signing failed. Run this script once from Terminal and choose Always Allow when macOS" >&2
-        echo "asks to use the signing key." >&2
+    # codesign does not write "error:", so its output is shown from its command to the failure.
+    if grep -q 'Command CodeSign failed' "$log"; then
+        awk '/\/usr\/bin\/codesign / { show = 1; next }
+            /Command CodeSign failed/ { show = 0 }
+            show && NF' "$log" >&2
     else
         grep -E 'error:' "$log" >&2 || tail -40 "$log" >&2
+    fi
+    if grep -qE 'errSecInternalComponent|User interaction is not allowed' "$log"; then
+        echo "macOS did not allow the use of the signing key. Run this script once from Terminal. When" >&2
+        echo "macOS asks, type the password and click Always Allow (永遠允許) with the mouse. Allow (允許)" >&2
+        echo "counts only once." >&2
     fi
     echo "Full log: $log" >&2
     exit 1
 fi
-ditto .build/release-app/Build/Products/Release/CallCue.app "$app"
+ditto "$product" "$app"
 codesign --verify --strict "$app"
 echo "Built $app. Start it with: open $app"
