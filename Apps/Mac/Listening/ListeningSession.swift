@@ -191,6 +191,7 @@ final class ListeningSession {
         var lastFailure: String?
         var device: CaptureDevice?
         var doubtedRates: [Double] = []
+        var expectedRate: Double?
         summary.sides[speaker] = RunSummary.Side()
         while isActive(run) {
             var isOpen = false
@@ -200,7 +201,10 @@ final class ListeningSession {
                 guard isActive(run) else { break }
                 captures[speaker] = capture
                 summary.sides[speaker]?.statedRate = capture.statedRate
-                if capture.device != device { doubtedRates = [] }
+                if capture.device != device {
+                    doubtedRates = []
+                    expectedRate = nil
+                }
                 device = capture.device
                 if !wasOpened {
                     let missed = HostClock.now - origin
@@ -222,6 +226,7 @@ final class ListeningSession {
                 defer { watcher.cancel() }
                 var intake = SoundIntake()
                 intake.doubtedRates = doubtedRates
+                intake.expectedRate = expectedRate
                 var ending: SpeechPipeline.Ending
                 repeat {
                     let clears = clears
@@ -236,8 +241,9 @@ final class ListeningSession {
                     }
                     if case .textCleared(let next) = ending { intake = next }
                 } while ending.isTextCleared
-                if case .rateChanged(let before) = ending {
+                if case .rateChanged(let before, let after) = ending {
                     doubtedRates.append(before)
+                    expectedRate = after
                     if isActive(run) { lose(speaker, because: "聲音的取樣率變了。") }
                 }
             } catch {
