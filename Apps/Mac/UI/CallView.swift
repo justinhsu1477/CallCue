@@ -79,7 +79,10 @@ extension ListeningSession {
                 $0.missedAtStart >= 3 ? "\(speaker.label)約 \(Int($0.missedAtStart)) 秒" : nil
             }
         }
-        return sides.isEmpty ? nil : "開頭沒聽到：\(sides.joined(separator: "、"))。"
+        // Only the last start of listening is known.
+        let heard = transcript.parts.filter { !$0.transcript.isEmpty }
+        let start = heard.count > 1 ? "最後一段的開頭" : "開頭"
+        return sides.isEmpty ? nil : "\(start)沒聽到：\(sides.joined(separator: "、"))。"
     }
 
     /// What the user should know about a side that is not being heard.

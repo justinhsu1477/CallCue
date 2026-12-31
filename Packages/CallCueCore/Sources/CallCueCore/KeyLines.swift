@@ -63,12 +63,17 @@ public struct KeyLines: Sendable {
                 readable.formUnion(window.lines)
             }
         }
-        let found = picked.union(replies).union(unread.subtracting(readable))
+        var found = picked.union(replies).union(unread.subtracting(readable))
             .filter { !lines[$0].saysNothing }
-        let bareAnswers = found.map { $0 + 1 }.filter {
-            $0 < lines.count && lines[$0].isBareAnswer(to: lines[$0 - 1])
+        for position in 1..<lines.count where found.contains(position - 1) {
+            let (last, line) = (lines[position - 1], lines[position])
+            // Who answers "嗯" can go on with "沒辦法耶". Without that, a refusal would look like a yes.
+            let goesOn = last.saysNothing && line.speaker == last.speaker
+            if goesOn || line.isBareAnswer(to: last) { found.insert(position) }
         }
-        shown = found.union(bareAnswers).sorted()
+        shown = found.filter {
+            !lines[$0].saysNothing || lines[$0].isBareAnswer(to: lines[$0 - 1])
+        }.sorted()
         hasPicks = !picked.union(replies).isDisjoint(with: shown)
     }
 
