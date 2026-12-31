@@ -235,7 +235,7 @@ struct CallView: View {
             if summary.isPicking {
                 SummaryProgress()
             } else {
-                Text("文字只留到開始聽下一通，或 CallCue 結束，不會存檔。")
+                Text("文字不會存檔。開始聽下一通（隔一分鐘以上）或結束 CallCue 就會刪除。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

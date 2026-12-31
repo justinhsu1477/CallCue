@@ -7,7 +7,7 @@ public struct Plan: Codable, Hashable, Sendable {
 
     public let title: String
     public private(set) var place: String?
-    /// The line of the transcript that best proves the plan. The only words kept from a call.
+    /// The line of the transcript that best proves the plan. The only line of a call that is saved.
     public let quote: String
     /// Every day named for the plan, earliest first. More than one when the lines disagree, as when
     /// a plan is moved.

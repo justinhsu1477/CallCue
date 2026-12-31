@@ -12,6 +12,9 @@ import Observation
 final class CallSummary {
     /// The parts of the call that have lines to show so far, in call order.
     private(set) var parts: [KeyLines] = []
+    /// Whether the model could read any lines so far. Those it could not read are listed too, and
+    /// must not be called picked when there are no others.
+    private(set) var wasRead = false
     private(set) var isPicking = false
     /// Why there are no lines, after the user asked for them.
     private(set) var problem: String?
@@ -35,6 +38,7 @@ final class CallSummary {
     func start(with words: @escaping () async -> [Transcript]) {
         guard !isPicking, parts.isEmpty else { return }
         isPicking = true
+        wasRead = false
         problem = nil
         work = Task {
             let problem: String?
@@ -77,7 +81,7 @@ final class CallSummary {
                 try Task.checkCancellation()
                 part.add(picks)
                 windows += 1
-                if picks == nil { unread += 1 }
+                if picks == nil { unread += 1 } else { wasRead = true }
                 if !part.shown.isEmpty { parts[position...] = [part] }
             }
         }
@@ -87,10 +91,6 @@ final class CallSummary {
             lines \(self.parts.reduce(0) { $0 + $1.shown.count }), \
             seconds \((self.clock.now - start) / .seconds(1), format: .fixed(precision: 1))
             """)
-        if windows > 0, unread == windows {
-            // Showing the whole call as what the AI picked would be wrong.
-            return "本地模型沒有回答，這次沒有挑出句子。"
-        }
         return parts.isEmpty ? "AI 在這通沒有挑出重要的句子。" : nil
     }
 }

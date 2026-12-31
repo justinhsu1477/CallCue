@@ -8,7 +8,7 @@ struct SummaryNote: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text("這些句子是 AI 挑的，可能有漏。")
+            Text(summary.wasRead ? "這些句子是 AI 挑的，可能有漏。" : "本地模型讀不了這些句子，所以沒有挑，直接列出來。")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -75,6 +75,7 @@ extension CallSummary {
                 lines.map { "\($0.speaker.label)：\($0.text)" }.joined(separator: "\n")
             }.joined(separator: "\n\n")
         }
-        return "AI 挑的，可能有漏\n\n" + parts.joined(separator: "\n\n（\(InterruptionDivider.text)）\n\n")
+        let note = wasRead ? "AI 挑的，可能有漏" : "AI 讀不了，沒有挑過"
+        return note + "\n\n" + parts.joined(separator: "\n\n（\(InterruptionDivider.text)）\n\n")
     }
 }

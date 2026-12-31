@@ -41,7 +41,7 @@ public struct KeyLines: Sendable {
     /// Takes the answer for `nextWindow`. Lines already shown stay, and the new ones join them.
     ///
     /// - Parameter picks: Positions of the picked lines, or nil when the model could not read the
-    ///   window. Then all its lines are shown, because nobody knows what they hold.
+    ///   window. Then all its lines but the greetings are shown, because nobody knows what they hold.
     public mutating func add(_ picks: [Int]?) {
         guard let window = nextWindow else { return }
         answers.append(picks.map { Set($0.filter(window.lines.contains)) })
