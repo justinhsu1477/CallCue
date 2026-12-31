@@ -26,6 +26,8 @@
 - **音訊回呼裡只複製資料並交出去。** 轉格式、辨識、更新畫面都在別處做，回呼慢了就會掉音。
 - **「成功」不代表有聲音。** 沒有系統錄音權限時不會報錯，只會收到無聲。所以要量音量，一直無聲就提示使用者檢查權限。（經驗談：[1](https://github.com/jluster96/vibescribe/issues/25)、[2](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
 - **聚合裝置要有真正的輸出裝置當主裝置**，只放 tap 會收到無聲。（[經驗談](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
+- **一直無聲也可能只是對方還沒講話。** 系統只回報輸出有沒有在執行，不會說裡面是不是無聲，所以提示只說「如果對方已經在講話」才檢查權限。LINE 通話中的輸出狀態還沒實測。
+- **讀不到狀態不等於沒在通話，但也不能一直聽下去。** 只有認得的 LINE 程式讀取失敗才算「不知道」；已經從系統清單消失的，和從沒認出是 LINE 的，都跳過。超過 30 秒沒看到通話還在，就關掉收音、保留文字，等這通結束才會再自動聽；手動開始的不受限。（規則用假裝置測過；程式結束後立刻從清單消失是實測）
 - **自己建的聚合裝置也會被列成輸入裝置。** 沒接麥克風時，系統會把它當成預設麥克風，`AVAudioEngine` 接著直接當掉。開麥克風前先排除它。沒裝過 tap 時，收尾也不要碰 `inputNode`。（實測當掉的是開麥克風；收尾是照同樣原因預防）
 - **交給音訊框架的回呼，要在 `@MainActor` 以外的地方建立**，否則在音訊執行緒執行時會當掉。
 - **macOS 27 起 `installTap` 已淘汰**，改用 `installAudioTap`。它會丟出錯誤，回呼收到的是唯讀的緩衝區。（只用記憶體裡的資料確認過複製結果相同，還沒用真的麥克風實測）
@@ -37,9 +39,14 @@
 
 ## 語音辨識
 
-- 先用 `AssetInventory` 確認台灣國語模型已安裝，再開始。
+- 先用 `AssetInventory` 確認台灣國語模型已安裝，再打開麥克風。模型裝好時約 0.2 秒（實測）。語言不支援就不重試，下載失敗才重試。
 - 一個 `SpeechAnalyzer` 一次只能處理一路聲音，所以雙方各用一個。[Apple](https://developer.apple.com/documentation/speech/speechanalyzer)
 - **每句的時間看第一個字，不看整段結果。** 結果的 `range` 會把前面的安靜也算進去，6.5 秒才講的話標成 1.6 秒，雙方的順序就會錯。改用 `audioTimeRange` 後誤差在 0.1 秒內。（用合成語音實測）
+- **一段結果可能包含好幾句，字和字之間卻看不到空檔。** 停頓會算進標點或下一個字，例如「那」長達 1.4 秒。`PauseSplit` 用多出來的時間推算停頓，估計有 0.7 秒才切開；合成語音裡逗號最長 0.66 秒，所以不能再低。
+  - 停頓只是估計。用三種合成聲音各念 4 組句子，停 1.5 秒以上時，插進來的「好」都排對；停 0.8 到 1 秒時約六成排對。真人說話還沒實測。
+  - 「禮拜…五」和「12 月…25 號」中間沒有句號就不切。辨識自己加了句號時會切成兩行；日期計算本來就讀不懂中間有句號的日期，所以結果一樣。
+  - 兩個數字中間沒有標點時分不出是不是同一個，例如「3 點…5 個人」，所以不切。
+  - 英文每個字母最多算 0.15 秒（實測慢速約 0.14 秒）。逐字母念的「KTV」比較久，可能算出太長的停頓。
 - **雙方共用裝置蓋在聲音上的時間（host time）。** 中間有缺漏時，用 `bufferStartTime` 告訴辨識真正的開始時間。前後重疊的聲音不能送進去。[Apple](https://developer.apple.com/documentation/speech/analyzerinput/init(buffer:bufferstarttime:))
 - 結束時要呼叫 finish，否則結果串流不會停，最後一句也可能收不到。
 
@@ -98,6 +105,14 @@
 - 新測試用 Swift Testing（`@Test`、`#expect`），同一規則的多種情況用參數化測試。[Apple](https://developer.apple.com/documentation/testing/parameterizedtesting)
 - 日期測試固定「今天」和時區，結果不能隨執行日期改變。
 - 收音無法只靠單元測試：先用合成語音跑通整條路，再打真實電話驗收。
+
+## GitHub 上的檢查
+
+設定在 `.github/workflows/ci.yml`。
+
+- **紅燈但一個步驟都沒跑，是排不到機器，不是程式有錯。** 等 15 分鐘後會出現「The job was not acquired by Runner of type hosted」（實測）。用 `gh run rerun <run id>` 重跑，不要換成要付費的 `xcode-27-xlarge`。（[已知問題](https://github.com/actions/runner-images/issues/15616)）
+- **Xcode 版本要指定。** 機器預設是 27.1，所以用 `DEVELOPER_DIR` 選 27.3。
+- **最低系統版本先維持 27.0。** 機器是 macOS 27.0.1，設得比它高時，[測試會載入失敗](https://github.com/actions/runner-images/issues/15597)。
 
 ## 完成前
 

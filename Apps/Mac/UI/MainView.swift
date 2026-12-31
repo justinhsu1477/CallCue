@@ -33,7 +33,7 @@ struct MainView: View {
                     LoadProblemBar(problem: problem, dismiss: desk.dismissLoadProblem).padding()
                     Divider()
                 }
-                if monitor.activeStatus != nil || (page ?? .call) == .call {
+                if monitor.needsStatusBar || (page ?? .call) == .call {
                     CallStatusBar(monitor: monitor).padding()
                     Divider()
                 }
@@ -118,7 +118,7 @@ struct MenuBarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if monitor.activeStatus != nil {
+            if monitor.needsStatusBar {
                 CallStatusBar(monitor: monitor)
                 Divider()
             }

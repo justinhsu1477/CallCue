@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces the run in progress. Runs on main all finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks
+    # xcode-27 is free for public repositories. xcode-27-xlarge is not.
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      # The machine defaults to an older Xcode 27.
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - name: Get the code
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The private information check reads every new commit.
+          persist-credentials: false
+
+      - name: Private information in the new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: ./scripts/check-private-info.sh "$BASE..$HEAD"
+
+      - name: Build, tests, format and import rules
+        # Also runs when the step above failed, so one run shows every problem.
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: |
+          sw_vers
+          xcodebuild -version
+          ./scripts/check.sh

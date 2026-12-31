@@ -18,7 +18,7 @@ CallCue/
       Support/           Info.plist
   Packages/
     CallCueCore/         純邏輯和它的測試，不碰畫面和硬體
-  scripts/               check.sh（檢查）、build-app.sh（打包）
+  scripts/               check.sh（檢查）、build-app.sh（打包）、check-private-info.sh（找私人資訊）、hooks/（push 前檢查）
   docs/                  文件
   experiments/           實驗和準確度的評分，App 不會用到
 ```
