@@ -75,7 +75,8 @@ final class CallMonitor {
             if problem != nil { logger.notice("Calls can be detected again") }
             problem = nil
             if let event { handle(event) }
-            // A failed check starts the countdown over without an idle phase. That is the same call.
+            // A failed check starts the countdown over without an idle phase. That is most likely the
+            // same call, though it may have ended unseen while the checks failed.
             if wasIdle, case .countdown = phase { onCountdown() }
         } catch {
             let event = tracker.activityUnknown(now: now)

@@ -92,7 +92,7 @@ final class SuggestionDesk {
         }
     }
 
-    /// The transcript lives only as long as this call. The suggestions are all that remains.
+    /// Keeps the suggestions and nothing else of the transcript.
     private func review(
         _ transcript: Transcript, on today: PlanDay, sampleID: SampleCall.ID?
     ) async -> Review {

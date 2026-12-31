@@ -4,6 +4,9 @@ import SwiftUI
 struct MainView: View {
     let monitor: CallMonitor
     let desk: SuggestionDesk
+    let summary: CallSummary
+    /// A summary for each sample conversation, by its ID.
+    let sampleSummaries: [SampleCall.ID: CallSummary]
     @State private var page: Page? = .call
 
     private enum Page: Hashable {
@@ -39,11 +42,13 @@ struct MainView: View {
                 }
                 switch page ?? .call {
                 case .call:
-                    CallView(monitor: monitor).navigationTitle("通話")
+                    CallView(monitor: monitor, summary: summary).navigationTitle("通話")
                 case .pending:
                     PendingView(desk: desk)
                 case .sample(let sample):
-                    SampleCallView(sample: sample, desk: desk).id(sample.id)
+                    if let summary = sampleSummaries[sample.id] {
+                        SampleCallView(sample: sample, desk: desk, summary: summary).id(sample.id)
+                    }
                 }
             }
             // Without these limits the split view measures wrapped text in a very narrow column and

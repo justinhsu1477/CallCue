@@ -7,7 +7,9 @@ struct CallCueApp: App {
 
     var body: some Scene {
         Window("CallCue", id: AppDelegate.mainWindowID) {
-            MainView(monitor: delegate.monitor, desk: delegate.desk)
+            MainView(
+                monitor: delegate.monitor, desk: delegate.desk, summary: delegate.summary,
+                sampleSummaries: delegate.sampleSummaries)
         }
         .defaultSize(width: 820, height: 640)
         .defaultLaunchBehavior(.presented)
@@ -30,12 +32,15 @@ struct CallCueApp: App {
     }
 }
 
-/// Owns the monitor and the desk so that watching for calls depends on the app running, not on a
-/// window appearing.
+/// Owns the monitor, the desk and the summaries, so that watching for calls depends on the app
+/// running, not on a window appearing.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let monitor: CallMonitor
     let desk: SuggestionDesk
+    let summary = CallSummary(pick: LinePicker.pick)
+    let sampleSummaries = Dictionary(
+        uniqueKeysWithValues: SampleCall.all.map { ($0.id, CallSummary(pick: LinePicker.pick)) })
     private let sampleTest = SampleTest(arguments: CommandLine.arguments)
     private let selfTest = SelfTest(arguments: CommandLine.arguments)
 
@@ -53,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             calendar: .init(request: calendar.requestAccess, add: calendar.add), store: store)
         super.init()
         monitor.onCountdown = { [weak self] in self?.showWindow() }
+        monitor.session.onWordsOutdated = { [summary] in summary.discard() }
     }
 
     /// Shows a call that is about to be heard, because macOS can hide the menu bar icon and the user
@@ -90,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let selfTest {
                 await selfTest.run(monitor)
             } else if let sampleTest {
-                await sampleTest.run(desk)
+                await sampleTest.run(desk, sampleSummaries)
             } else {
                 await monitor.watchForCalls()
             }

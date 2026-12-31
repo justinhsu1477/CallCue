@@ -74,6 +74,16 @@ extension Transcript {
     }
 }
 
+extension Transcript {
+    /// The lines as the on-device model reads them, or only those at some positions. The numbers
+    /// count from 1.
+    public func numbered(_ positions: Range<Int>? = nil) -> String {
+        (positions ?? lines.indices).map {
+            "\($0 + 1). \(lines[$0].speaker == .user ? "我" : "對方")：\(lines[$0].text)"
+        }.joined(separator: "\n")
+    }
+}
+
 extension Transcript.Line {
     /// Long enough for one sentence. The quote is one line and must not become half a call.
     private static let sentenceLength = 40
