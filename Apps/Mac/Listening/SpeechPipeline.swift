@@ -67,8 +67,8 @@ enum SpeechPipeline {
     /// Why recognition ended.
     enum Ending: Sendable {
         case soundEnded
-        /// The capture has to be opened again. Before, sound arrived at this rate.
-        case rateChanged(from: Double)
+        /// The capture has to be opened again.
+        case rateChanged(from: Double, to: Double)
         /// Recognition has to start again with this intake and the same sound.
         case textCleared(SoundIntake)
 
@@ -106,8 +106,8 @@ enum SpeechPipeline {
                     let rateBefore = intake.rate
                     let sound = intake.add(chunk)
                     guard await onSound(sound) else { return .textCleared(intake) }
-                    if let rateBefore, rateBefore != intake.rate {
-                        return .rateChanged(from: rateBefore)
+                    if let rateBefore, let rate = intake.rate, rate != rateBefore {
+                        return .rateChanged(from: rateBefore, to: rate)
                     }
                     guard let rate = intake.rate else { continue }
                     for sound in intake.takeWaiting() { try feeder.feed(sound, at: rate) }
@@ -174,9 +174,11 @@ enum SpeechPipeline {
 struct SoundIntake: Sendable {
     /// Sound captured before this time on `HostClock` is dropped.
     var notBefore = -Double.infinity
-    /// See `RateCheck`.
+    /// See `RateCheck` for both.
     var doubtedRates: [Double] = []
+    var expectedRate: Double?
 
+    private var stamps = StampCheck(openedAt: HostClock.now)
     private var check: RateCheck?
     private var waiting: [CapturedAudio] = []
     private var waitingSince: Double?
@@ -188,7 +190,11 @@ struct SoundIntake: Sendable {
 
     mutating func add(_ chunk: CapturedAudio) -> SpeechPipeline.Sound {
         let stated = chunk.buffer.format.sampleRate
-        var check = check ?? RateCheck(stated: stated, doubted: doubtedRates)
+        var chunk = chunk
+        chunk.start = stamps.start(
+            stamp: chunk.start, arrival: chunk.arrival, seconds: Double(chunk.samples) / stated)
+        var check =
+            check ?? RateCheck(stated: stated, doubted: doubtedRates, expected: expectedRate)
         check.add(samples: chunk.samples, start: chunk.start)
         let since = waitingSince ?? HostClock.now
         waitingSince = since

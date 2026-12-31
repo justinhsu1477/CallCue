@@ -22,8 +22,9 @@ public struct SignalWatch: Sendable {
     private let loud: Float = 0.1
     /// A pause this short still belongs to the speech before it.
     private let pause = 1.0
-    /// After this long without speech, whatever was not understood is over.
-    private let forgetAfter = 10.0
+    /// After this long without speech, the warning has nothing to say. What was not understood still
+    /// counts, because a side that talks in turns pauses this long all the time.
+    private let hideAfter = 10.0
 
     /// The quietest moments of this and the previous few seconds. Speech has gaps, so they show the
     /// steady noise around it.
@@ -53,9 +54,7 @@ public struct SignalWatch: Sendable {
         watchForWords(peak: peak, seconds: seconds)
     }
 
-    public mutating func addWords() { startOver() }
-
-    private mutating func startOver() {
+    public mutating func addWords() {
         wordlessSeconds = 0
         lacksWords = false
     }
@@ -74,12 +73,12 @@ public struct SignalWatch: Sendable {
             secondsSinceSpeech += seconds
         }
         if secondsSinceSpeech < pause {
-            wordlessSeconds += seconds
+            wordlessSeconds = min(wordPatience, wordlessSeconds + seconds)
+            if wordlessSeconds >= wordPatience { lacksWords = true }
         } else {
             // A cough now and then during a long silence must not add up.
             wordlessSeconds = max(0, wordlessSeconds - seconds / 2)
         }
-        if wordlessSeconds >= wordPatience { lacksWords = true }
-        if secondsSinceSpeech >= forgetAfter { startOver() }
+        if secondsSinceSpeech >= hideAfter { lacksWords = false }
     }
 }
