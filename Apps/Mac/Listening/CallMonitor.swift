@@ -9,9 +9,12 @@ import Observation
 final class CallMonitor {
     let session: ListeningSession
     private(set) var phase: CallTracker.Phase = .idle
+    /// Why calls cannot be detected right now.
     private(set) var problem: String?
+    /// Why listening ended without the user or a hang-up. Stays until the next call.
+    private(set) var stopReason: String?
 
-    private let source: CallSource
+    private let processes: SourceProcesses
     private let logger = Logger(subsystem: "CallCue", category: "calls")
     private let clock = ContinuousClock()
     private let startedAt = ContinuousClock.now
@@ -20,8 +23,8 @@ final class CallMonitor {
     private var isManual = false
 
     init(source: CallSource) {
-        self.source = source
-        session = ListeningSession(source: source)
+        processes = SourceProcesses(source: source)
+        session = ListeningSession(processes: processes)
     }
 
     /// Checks for a call twice a second until the task is cancelled.
@@ -35,7 +38,7 @@ final class CallMonitor {
     private func checkForCall() {
         let now = clock.now - startedAt
         do {
-            let event = tracker.update(try source.activity(), now: now)
+            let event = tracker.update(try processes.activity(), now: now)
             // The user is in charge of this call. Skipping it keeps detection from starting again
             // after a manual stop, while its end is still noticed.
             if isManual { tracker.skipCurrentCall() }
@@ -43,8 +46,10 @@ final class CallMonitor {
             problem = nil
             if let event { handle(event) }
         } catch {
-            tracker.activityUnknown(now: now)
+            let event = tracker.activityUnknown(now: now)
+            phase = tracker.phase
             problem = "無法偵測通話：\(error.localizedDescription)"
+            if let event { handle(event) }
         }
     }
 
@@ -56,6 +61,10 @@ final class CallMonitor {
 
     func startManually() {
         isManual = true
+        stopReason = nil
+        // Otherwise a countdown with failing checks would start over and miss the end of the call.
+        tracker.skipCurrentCall()
+        phase = tracker.phase
         session.start()
     }
 
@@ -72,8 +81,13 @@ final class CallMonitor {
         switch event {
         case .callDetected:
             logger.info("Call detected")
+            stopReason = nil
         case .listeningStarted:
             session.start()
+        case .callLost:
+            logger.error("Call state unknown for too long")
+            stopReason = "太久無法確認通話是不是還在，所以不再聽這通。"
+            session.stop()
         case .callEnded(let wasListening):
             logger.info("Call ended, was listening: \(wasListening)")
             // Also ends manual listening, so the microphone does not stay on after a call.

@@ -43,7 +43,8 @@ struct SelfTest {
         let channel = monitor.session.channels[.other]
         print(
             "heard sound = \(channel?.watch.hasHeardSound ?? false),",
-            "problem = \(channel?.problem ?? "none")")
+            "problem = \(channel?.problem ?? "none"),",
+            "recognition = \(monitor.session.recognition)")
         for line in monitor.session.transcript.lines {
             print("\(String(format: "%.1f", line.start))s: \(line.text)")
         }
