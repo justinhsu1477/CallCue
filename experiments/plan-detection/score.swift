@@ -305,7 +305,10 @@ struct Scorer {
                     if let given { return given.compactMap(\.found) }
                     return try await PlanDetector.find(in: whole)
                 } settle: { draft, whole in
-                    let ready = given?.first { $0.title == draft.found.title }?.outcome(of: draft)
+                    let same = given?.filter { $0.title == draft.found.title } ?? []
+                    // Two plans can have one title.
+                    let ready = (same.first { $0.found?.lines == draft.found.lines } ?? same.first)?
+                        .outcome(of: draft)
                     let outcome =
                         if let ready { ready } else {
                             try await PlanDetector.outcome(of: draft, in: whole)

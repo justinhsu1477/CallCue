@@ -31,7 +31,8 @@ public struct Plan: Codable, Hashable, Sendable {
 
     /// Takes what a second report of the same plan knows better.
     mutating func fillIn(from other: Plan) {
-        place = place ?? other.place
+        // "火鍋" in "晚上七點的火鍋" is no place, even when the second report says so.
+        place = place ?? other.place.flatMap { title.contains($0) ? nil : $0 }
         if let better = other.time,
             time.map({
                 better.options.count < $0.options.count
@@ -69,9 +70,9 @@ public struct Plan: Codable, Hashable, Sendable {
 /// What the model reports about a plan. It points at lines and never states a date or time.
 public struct FoundPlan: Sendable {
     public let title: String
-    public let place: String
+    public private(set) var place: String
     /// Positions in `Transcript.lines`.
-    public let lines: ClosedRange<Int>
+    public private(set) var lines: ClosedRange<Int>
 
     public init(title: String, place: String, lines: ClosedRange<Int>) {
         self.title = title
@@ -79,20 +80,20 @@ public struct FoundPlan: Sendable {
         self.lines = lines
     }
 
-    /// Joins plans with the same title. A plan that moved is sometimes reported once per day.
-    static func joined(_ found: [FoundPlan]) -> [FoundPlan] {
-        found.reduce(into: []) { result, plan in
-            let same = result.firstIndex {
-                $0.title.contains(plan.title) || plan.title.contains($0.title)
-            }
-            guard let same else { return result.append(plan) }
-            let old = result[same]
-            result[same] = FoundPlan(
-                title: old.title, place: old.place.isEmpty ? plan.place : old.place,
-                lines: min(
-                    old.lines.lowerBound, plan.lines.lowerBound)...max(
-                        old.lines.upperBound, plan.lines.upperBound))
-        }
+    func hasSameTitle(as other: FoundPlan) -> Bool {
+        title.contains(other.title) || other.title.contains(title)
+    }
+
+    mutating func end(at line: Int) {
+        lines = lines.lowerBound...line
+    }
+
+    mutating func join(_ other: FoundPlan) {
+        if place.isEmpty { place = other.place }
+        lines =
+            min(
+                lines.lowerBound, other.lines.lowerBound)...max(
+                lines.upperBound, other.lines.upperBound)
     }
 }
 
@@ -122,7 +123,17 @@ public struct CallPlans: Sendable {
                     || Self.isSame($0.plan, plan, areClose: $0.draft.isClose(to: draft))
             }
             if let same {
-                kept[same].plan.fillIn(from: plan)
+                // Of two reports of one plan, the one about more of the call knows its title better.
+                let (old, new) = (kept[same].draft.found.lines, draft.found.lines)
+                if outcome.ending != .detail, old != new, !plan.title.contains(/見面|碰面|會面/),
+                    new.lowerBound <= old.lowerBound, old.upperBound <= new.upperBound
+                {
+                    var wider = plan
+                    wider.fillIn(from: kept[same].plan)
+                    kept[same] = (draft, wider)
+                } else {
+                    kept[same].plan.fillIn(from: plan)
+                }
             } else {
                 kept.append((draft, plan))
             }
@@ -130,7 +141,7 @@ public struct CallPlans: Sendable {
         plans = kept.map(\.plan).sorted { $0.days[0] < $1.days[0] }
         // The model sometimes reports a part of a plan as a second one without a day.
         self.undated = undated.filter { draft in
-            !draft.isVague && !kept.contains { $0.draft.isClose(to: draft) }
+            !draft.isVague && !draft.isPast && !kept.contains { $0.draft.isClose(to: draft) }
         }.map(\.title)
     }
 

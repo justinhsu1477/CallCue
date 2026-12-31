@@ -7,10 +7,13 @@ struct SpokenLine {
     let days: [SpokenDate]
     let times: [SpokenTime]
 
-    init(_ text: String, speaker: Speaker, today: PlanDay) {
+    /// - Parameter earlier: The days named in each line before.
+    init(
+        _ text: String, speaker: Speaker, today: PlanDay, after earlier: [[SpokenDate]] = []
+    ) {
         self.speaker = speaker
         self.text = text
-        days = SpokenDate.all(in: text, today: today)
+        days = SpokenDate.all(in: text, today: today, after: earlier)
         times = SpokenTime.all(in: text, days: days)
     }
 
@@ -36,7 +39,7 @@ extension SpokenLine {
     var offeredPeriod: String? {
         text.matches(
             of:
-                /(早上|上午|中午|下午|傍晚|晚上)(?=可以|好|行|都|一起|見|吧|啊|呢|嗎|[，,。？?]|$)/
+                /(早上|上午|中午|下午|傍晚|晚上)(?=可以|好|行|都|一起|見|吧|啊|呢|嗎|(?:出門|出發|集合)(?!的|時|前|後)|[，,。？?]|$)/
         ).last { match in !times.contains { $0.range.overlaps(match.range) } }
             .map { String($0.output.1) }
     }
@@ -45,8 +48,62 @@ extension SpokenLine {
     var isAcceptance: Bool {
         text.prefixMatch(
             of:
-                /[喔哦嗯啊欸，, ]*(?:好(?![像不難多煩遠嗎可看吃玩笑])|可以(?![嗎不改])|沒問題|沒差|沒關係|行(?!不)|當然|對(?!不起|了)|都可以|我可以|就這樣|那就|了解|收到|[Oo][Kk])/
+                /[喔哦嗯啊欸，, ]*(?:好(?![像不難多煩遠嗎可看吃玩笑])|可以(?![嗎不改])|沒問題|沒差|沒關係|行(?!不)|當然|對(?!不起|了)|都可以|我可以|就這樣|那就|了解|收到|照舊|一樣|沒變|[Oo][Kk])/
         ) != nil && !text.contains(/可是|但是|不過|不行|沒辦法|還是|不要|不能|沒空/)
+    }
+}
+
+extension SpokenLine {
+    /// "我沒空" or "不行".
+    var declines: Bool { SpokenReply(text).declines }
+
+    /// Whether it suggests something else instead of what stands, as in "還是禮拜五？".
+    var isAlternative: Bool { text.contains(/改|換|還是|不然|呢|要不(?!要)/) }
+
+    /// Whether it goes back to what was agreed first, as in "好吧那不改了" or "那就照舊". "地點照舊"
+    /// says nothing about the day.
+    var returnsToEarlier: Bool {
+        text.contains(/(?:不|別|不用|不要)[改換](?![到成])|照舊|照原[本來]|原[本來]的?(?:那天|時間|就好)|維持原/)
+            && !text.contains(/地點|地方|其他|[嗎？?]|不行|沒辦法/)
+    }
+
+    /// Whether it drops the whole plan.
+    var callsOff: Bool {
+        text.contains(/取消|算了|不去|不約|下次|改天|再約|再說|延期|延後|(?:不用|不要)了/)
+    }
+
+    /// Whether it puts the plan off without a new day, as in "看來要延期了" or "先延後好不好".
+    var isPutOff: Bool {
+        text.contains(/(?:延期|延後|往後延)(?!到|至|[0-9一二兩三四五六七八九十半個])/)
+            && !text.contains(/(?:不|沒|別|不用|不要|不會)延/)
+    }
+}
+
+/// What the words after a day or time say about it.
+struct SpokenReply {
+    private let text: String
+
+    init(_ text: String) {
+        // "可不可以" asks and refuses nothing.
+        self.text = text.replacing(/([可能行方])不([可能行方])[以便]?/, with: "")
+    }
+
+    private var isQuestion: Bool { text.contains(/[嗎？?]|要不要|好不好|一起/) }
+
+    var declines: Bool {
+        text.contains(/不行|不可以|不能|沒辦法|沒空|沒時間|不方便|不在|來不及|走不開/) && !isQuestion
+    }
+
+    /// "禮拜五可以" or "禮拜五我有空".
+    var agrees: Bool {
+        text.contains(/有空|放假|休假|沒事|沒有事|沒班|方便|可以|沒問題|好啊|好喔|[Oo][Kk]/)
+            && !declines && !isQuestion
+    }
+
+    /// "我要加班" and "我爸媽要來". Only a refusal when it answers a suggestion.
+    var givesReason: Bool {
+        text.contains(/我(?!們|看|想).*?(?:要|有|得)|有事|有約/) && !agrees && !isQuestion
+            && !text.contains(/也要|[好行]|沒關係|了解/)
     }
 }
 

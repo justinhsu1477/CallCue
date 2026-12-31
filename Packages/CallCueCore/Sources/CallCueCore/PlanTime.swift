@@ -104,7 +104,22 @@ struct SpokenTime {
     let period: String?
     /// A bare "一點" is far more often "a little", as in "便宜一點", than one o'clock.
     let isDoubtful: Bool
+    /// Set for "四點以後" and "六點以前".
+    let limit: Limit?
     let range: Range<String.Index>
+
+    enum Limit { case after, before }
+
+    /// Whether another spoken hour can lie within this limit.
+    func allows(_ other: SpokenTime) -> Bool {
+        // The hour alone is enough: "四點以後" and "五點" share the same half of the day.
+        let (own, others) = (hour * 60 + minute, other.hour * 60 + other.minute)
+        return switch limit {
+        case .after: others % 720 >= own % 720
+        case .before: others % 720 <= own % 720 || own % 720 == 0
+        case nil: true
+        }
+    }
 
     /// Every start time in a line, in the order spoken. "七點到九點" starts at seven, so its nine
     /// is left out.
@@ -163,6 +178,10 @@ struct SpokenTime {
             return SpokenTime(
                 hour: hour, minute: minute, period: match.output.1.map(String.init),
                 isDoubtful: isBareOne && match.output.1 == nil && !followsDay && !followsMove,
+                limit: text[match.range.upperBound...].prefixMatch(of: /\s*(?:以後|之後|過後)/) != nil
+                    ? .after
+                    : text[match.range.upperBound...].prefixMatch(of: /\s*(?:以前|之前)/) != nil
+                        ? .before : nil,
                 range: match.range)
         }
     }

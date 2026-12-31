@@ -117,7 +117,7 @@ struct PlanDetector {
             Times named in the call:
             \(draft.timeWords.map { "\($0.words) = \($0.time.label)" }.joined(separator: "\n"))
 
-            The plan: \(draft.title)
+            The plan: \(draft.title)\(draft.lineNumbers.map { ", talked about in lines \($0.lowerBound) to \($0.upperBound)" } ?? "")
             """
         let schema: GenerationSchema
         do {
@@ -133,17 +133,20 @@ struct PlanDetector {
                     model: model, instructions: Self.outcomeInstructions
                 ).respond(to: prompt, schema: schema, options: options).content
             }
-        } catch PlanDetectionError.failed {
-            // One missing answer must not hide the plan. The user decides.
+        } catch PlanDetectionError.failed, PlanDetectionError.callTooLong {
+            // One missing answer must not hide the plan. The user decides. This prompt is longer than
+            // the first, so a call can be too long only here.
             return PlanOutcome(ending: .stands, day: .cannotTell, time: nil)
         }
         func choice(_ name: String) -> String? {
             try? answer.value(String.self, forProperty: name)
         }
         let day = choice("day")
+        // For an online interview the model says that they will not see each other.
+        let apart = Self.apart.dropFirst(draft.isOnline ? 1 : 0)
         return PlanOutcome(
             // Being unsure is no reason to drop a plan (ADR-0002).
-            ending: Self.apart.contains(choice("who") ?? "")
+            ending: apart.contains(choice("who") ?? "")
                 ? .fellThrough : detail != nil && choice("part") == detail ? .detail : .stands,
             day: day == Self.unknownDay
                 ? .unknown : days.first { $0.label == day }.map { .day($0.day) } ?? .cannotTell,

@@ -7,11 +7,33 @@ struct SpokenDate {
     let day: PlanDay?
     /// The words that name the day. In "今晚" only "今", because "晚" belongs to the time.
     let range: Range<String.Index>
-    /// "週末" names two days, so it only counts when neither is named by itself.
-    var isWeekend = false
+    /// The words fit two days, as "週末" does. They only count when neither is named by itself.
+    var isOpen = false
+    var kind = Kind.other
+
+    enum Kind: Equatable {
+        /// "三月六號" or "下個月六號".
+        case date
+        /// "六號". The month follows from the words around it.
+        case number(Int)
+        /// "禮拜六" without "下" or "這", as days after Monday.
+        case weekday(Int)
+        case other
+
+        var isDate: Bool {
+            switch self {
+            case .date, .number: true
+            default: false
+            }
+        }
+    }
 
     /// Every day named in a line, in the order spoken.
-    static func all(in text: String, today: PlanDay) -> [SpokenDate] {
+    ///
+    /// - Parameter earlier: The days named in each line before, which tell what "六號" means.
+    static func all(
+        in text: String, today: PlanDay, after earlier: [[SpokenDate]] = []
+    ) -> [SpokenDate] {
         let weekends = weekends(in: text, today: today)
         let found =
             weekends
@@ -19,7 +41,99 @@ struct SpokenDate {
             + monthDays(in: text, today: today)).filter { day in
                 !weekends.contains { $0.range.overlaps(day.range) }
             }
-        return found.sorted { $0.range.lowerBound < $1.range.lowerBound }
+        let sorted = found.sorted { $0.range.lowerBound < $1.range.lowerBound }
+        return withoutEnds(
+            settled(sorted, in: text, today: today, after: earlier), in: text)
+    }
+
+    /// Gives "六號" its month and joins a weekday with the date beside it: in "二十號喔，禮拜六" both
+    /// are one day, and the weekday tells the month.
+    private static func settled(
+        _ found: [SpokenDate], in text: String, today: PlanDay, after earlier: [[SpokenDate]]
+    ) -> [SpokenDate] {
+        var result: [SpokenDate] = []
+        var skipsNext = false
+        for (index, spoken) in found.enumerated() {
+            if skipsNext {
+                skipsNext = false
+                continue
+            }
+            let before = earlier.flatMap(\.self) + result
+            let next = found.dropFirst(index + 1).first
+            let isBeside =
+                next.map {
+                    spoken.range.upperBound <= $0.range.lowerBound
+                        && text[spoken.range.upperBound..<$0.range.lowerBound]
+                            .wholeMatch(of: /[，, 的是喔哦啊欸就那天剛好]*/) != nil
+                } ?? false
+            // "二十號，禮拜六" or "禮拜六，二十號".
+            if isBeside, let next, let weekday = spoken.weekday ?? next.weekday {
+                let date = spoken.weekday == nil ? spoken : next
+                let candidates = date.meanings(after: before, today: today)
+                if let day = candidates.first(where: { $0.weekday == weekday }) {
+                    let range = spoken.range.lowerBound..<next.range.upperBound
+                    result.append(SpokenDate(day: day, range: range, kind: .date))
+                    skipsNext = true
+                    continue
+                }
+            }
+            switch spoken.kind {
+            case .number(let number):
+                let isRecent = (earlier.suffix(2).flatMap(\.self) + result).contains {
+                    $0.kind == .date
+                }
+                let same = before.last { $0.kind == .date && $0.day?.day == number }?.day
+                let inMonth = before.last { $0.kind == .date }?.day?.inMonth(offset: 0, day: number)
+                    .flatMap { $0 < today ? nil : $0 }
+                if let day = same ?? (isRecent ? inMonth : nil) {
+                    result.append(SpokenDate(day: day, range: spoken.range, kind: .date))
+                } else if let inMonth, let day = spoken.day, inMonth != day {
+                    result += [day, inMonth].map {
+                        SpokenDate(day: $0, range: spoken.range, isOpen: true)
+                    }
+                } else {
+                    result.append(spoken)
+                }
+            case .weekday(let weekday):
+                // "二十號" answered by "禮拜六喔？" or "那天是禮拜六". "那禮拜六呢？" is another day.
+                let isAbout =
+                    text[..<spoken.range.lowerBound].contains(/(?:那天|號)[^，,。？?]{0,3}是$/)
+                    || text[..<spoken.range.lowerBound].allSatisfy { "喔哦嗯啊欸，, ".contains($0) }
+                        && text[spoken.range.upperBound...].prefixMatch(of: /[喔哦嗎耶欸對]/) != nil
+                let date = earlier.last?.last { $0.kind.isDate }?.day
+                let isSame = isAbout && date?.weekday == weekday
+                result.append(
+                    isSame ? SpokenDate(day: date, range: spoken.range, kind: .date) : spoken)
+            default: result.append(spoken)
+            }
+        }
+        return result
+    }
+
+    private var weekday: Int? { if case .weekday(let day) = kind { day } else { nil } }
+
+    /// Every day a date can mean, likeliest first. Empty for words that are no date.
+    private func meanings(after before: [SpokenDate], today: PlanDay) -> [PlanDay] {
+        switch kind {
+        case .date: return [day].compactMap(\.self)
+        case .number(let number):
+            let named = before.last { $0.kind == .date }?.day?.inMonth(offset: 0, day: number)
+            return [named, day, today.inMonth(offset: 1, day: number)]
+                .compactMap(\.self).filter { $0 >= today }
+        default: return []
+        }
+    }
+
+    /// "禮拜三到禮拜五" is one trip that starts on Wednesday, but "禮拜三到禮拜五都可以" is a choice.
+    private static func withoutEnds(_ found: [SpokenDate], in text: String) -> [SpokenDate] {
+        found.enumerated().filter { index, spoken in
+            guard index > 0 else { return true }
+            let start = found[index - 1].range.upperBound
+            return start > spoken.range.lowerBound
+                || text[start..<spoken.range.lowerBound].wholeMatch(of: /\s*[到至~～–—-]\s*/) == nil
+                || text[spoken.range.upperBound...].prefixMatch(of: /.{0,4}(?:都|哪|之間|選|其中)/)
+                    != nil
+        }.map(\.element)
     }
 
     private static func relativeDays(in text: String, today: PlanDay) -> [SpokenDate] {
@@ -48,7 +162,7 @@ struct SpokenDate {
             return [0, 1].map { offset in
                 SpokenDate(
                     day: saturday.map { today.adding(days: $0 + offset) }, range: match.range,
-                    isWeekend: true)
+                    isOpen: true)
             }
         }
     }
@@ -56,8 +170,9 @@ struct SpokenDate {
     private static func weekdays(in text: String, today: PlanDay) -> [SpokenDate] {
         // "下週三點" is next week at three, and "一個禮拜五天" is a number of days. But "禮拜五天氣好"
         // and "禮拜六個人票" name a day. "這禮拜六個人" may be six people, "這禮拜六個人票" is not.
+        // "下禮拜天氣不錯" is next week and its weather, "禮拜天氣溫很低" is a Sunday.
         let pattern =
-            /(上+|下+|這)?個?(?:禮拜|星期|週|周)([一二三四五六日天1-6])(?:(?![點点天次個:])|(?=[點点][心名餐]|天[氣色空亮黑]|個(?:人[票賽秀展]|性|別)))/
+            /(上+|下+|這)?個?(?:禮拜|星期|週|周)([一二三四五六日1-6]|天(?!色|氣(?!溫)))(?:(?![點点天次個:])|(?=[點点][心名餐]|天[氣色空亮黑]|個(?:人[票賽秀展]|性|別)))/
         return text.matches(of: pattern).compactMap { match in
             guard let weekday = weekday(match.output.2) else { return nil }
             // "每個禮拜三", "去年禮拜天" and "下個月第一個禮拜三" are not simply the next such day.
@@ -78,7 +193,8 @@ struct SpokenDate {
                 case nil: weekday > current ? weekday - current : weekday - current + 7
                 }
             return SpokenDate(
-                day: offset < 0 ? nil : today.adding(days: offset), range: match.range)
+                day: offset < 0 ? nil : today.adding(days: offset), range: match.range,
+                kind: match.output.1 == nil ? .weekday(weekday) : .other)
         }
     }
 
@@ -90,6 +206,7 @@ struct SpokenDate {
             guard let number = SpokenNumber.value(match.output.4), (1...31).contains(number)
             else { return nil }
             let day: PlanDay?
+            var kind = Kind.date
             if let prefix = match.output.2 {
                 let months =
                     prefix == "這" ? 0 : prefix.hasPrefix("上") ? -prefix.count : prefix.count
@@ -106,6 +223,7 @@ struct SpokenDate {
                         }, today: today)
                 }
             } else {
+                kind = .number(number)
                 // On the 28th, "十五號" is the one next month. On the 17th, it may well be the one
                 // two days ago.
                 let current = today.inMonth(offset: 0, day: number)
@@ -115,7 +233,7 @@ struct SpokenDate {
                     ?? (isJustPast ? nil : today.inMonth(offset: 1, day: number))
             }
             return SpokenDate(
-                day: day.flatMap { $0 < today ? nil : $0 }, range: match.range)
+                day: day.flatMap { $0 < today ? nil : $0 }, range: match.range, kind: kind)
         }
     }
 

@@ -38,7 +38,8 @@ public struct Transcript: Sendable {
             return
         }
         inProgress[line.speaker] = nil
-        guard line.text.contains(where: { !$0.isWhitespace }) else { return }
+        // A pause can leave a "。" alone.
+        guard line.text.contains(where: { !$0.isWhitespace && !$0.isPunctuation }) else { return }
         let index = lines.lastIndex { $0.start <= line.start }.map { $0 + 1 } ?? 0
         lines.insert(line, at: index)
     }
@@ -63,7 +64,8 @@ extension Transcript {
             {
                 whole.lines[last] = Line(
                     speaker: line.speaker, start: whole.lines[last].start,
-                    text: whole.lines[last].text + " " + line.text)
+                    // Together they can form a date that neither held alone.
+                    text: MisheardWords.corrected(whole.lines[last].text + " " + line.text))
             } else {
                 whole.lines.append(line)
             }
@@ -82,7 +84,10 @@ extension Transcript.Line {
 
     fileprivate func continues(with next: Self) -> Bool {
         guard let end = text.last(where: { !$0.isWhitespace }) else { return false }
-        return !"。？！?!".contains(end) && !isListening
+        // Recognition ends a sentence at "12月。" when the speaker pauses before "25號".
+        let isDate =
+            text.contains(/月[。]\s*$/) && next.text.prefixMatch(of: /\s*[0-9]{1,2}[號日]/) != nil
+        return (isDate || !"。？！?!".contains(end)) && !isListening
             && text.count + next.text.count < Self.sentenceLength
     }
 }
