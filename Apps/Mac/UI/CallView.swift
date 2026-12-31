@@ -187,6 +187,7 @@ struct CallView: View {
 
     private var session: ListeningSession { monitor.session }
     private var hasSummary: Bool { !summary.parts.isEmpty }
+    private var showsPickedLines: Bool { hasSummary && !showsAllWords }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -203,16 +204,19 @@ struct CallView: View {
                 }
                 Divider()
             }
-            if hasSummary, !showsAllWords {
+            if showsPickedLines {
                 SummaryNote(summary: summary)
+            } else if let problem = summary.problem {
+                SummaryProblem(problem: problem)
+            }
+            if let note = session.missedStart {
+                Text(note).font(.callout).foregroundStyle(.secondary)
+            }
+            if showsPickedLines {
                 ScrollView {
                     PickedLines(summary: summary)
                 }
             } else {
-                if let problem = summary.problem { SummaryProblem(problem: problem) }
-                if let note = session.missedStart {
-                    Text(note).font(.callout).foregroundStyle(.secondary)
-                }
                 TranscriptView(transcript: session.transcript)
             }
             footer
@@ -246,7 +250,7 @@ struct CallView: View {
             }
             .disabled(
                 session.isListening || session.transcript.isEmpty || summary.isPicking
-                    || hasSummary && !showsAllWords
+                    || showsPickedLines
             )
             .help("用 AI 挑出這通重要的句子")
             Button("清除文字") { session.clearTranscript() }
@@ -325,9 +329,10 @@ private struct TranscriptView: View {
     }
 }
 
-/// Marks where a call was interrupted.
+/// Marks where listening was interrupted. What follows can also be another call, when that began
+/// within a minute.
 struct InterruptionDivider: View {
-    static let text = "中間斷過"
+    static let text = "中間斷過，或是另一通電話"
 
     var body: some View {
         HStack {

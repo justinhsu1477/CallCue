@@ -18,6 +18,8 @@ public struct KeyLines: Sendable {
     public let transcript: Transcript
     /// Positions of the lines to show so far, in call order.
     public private(set) var shown: [Int] = []
+    /// Whether any line is shown because of a pick. Otherwise the model could not read what is shown.
+    public private(set) var hasPicks = false
     private let windows: [Window]
     /// The picks of each window asked so far. Nil when the model could not read it.
     private var answers: [Set<Int>?] = []
@@ -41,7 +43,7 @@ public struct KeyLines: Sendable {
     /// Takes the answer for `nextWindow`. Lines already shown stay, and the new ones join them.
     ///
     /// - Parameter picks: Positions of the picked lines, or nil when the model could not read the
-    ///   window. Then all its lines but the greetings are shown, because nobody knows what they hold.
+    ///   window. Then all its lines that say something are shown, because nobody knows what they hold.
     public mutating func add(_ picks: [Int]?) {
         guard let window = nextWindow else { return }
         answers.append(picks.map { Set($0.filter(window.lines.contains)) })
@@ -61,8 +63,13 @@ public struct KeyLines: Sendable {
                 readable.formUnion(window.lines)
             }
         }
-        shown = picked.union(replies).union(unread.subtracting(readable))
-            .filter { !lines[$0].saysNothing }.sorted()
+        let found = picked.union(replies).union(unread.subtracting(readable))
+            .filter { !lines[$0].saysNothing }
+        let bareAnswers = found.map { $0 + 1 }.filter {
+            $0 < lines.count && lines[$0].isBareAnswer(to: lines[$0 - 1])
+        }
+        shown = found.union(bareAnswers).sorted()
+        hasPicks = !picked.union(replies).isDisjoint(with: shown)
     }
 
     /// The lines to show so far. Neighbours share a group, and between two groups something was left
@@ -113,5 +120,12 @@ extension Transcript.Line {
         speaker != line.speaker
             && (Self.askWords.contains(where: line.text.contains)
                 || (Self.refuseWords + Self.changeWords).contains(where: text.contains))
+    }
+
+    /// Whether the line says nothing by itself but answers the other person, as "好" does after
+    /// "那禮拜五好不好？". Without it nobody sees that the question was accepted.
+    fileprivate func isBareAnswer(to line: Self) -> Bool {
+        saysNothing && speaker != line.speaker
+            && (Self.askWords + ["？", "?"]).contains(where: line.text.contains)
     }
 }
