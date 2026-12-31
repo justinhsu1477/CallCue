@@ -25,7 +25,7 @@ struct PlanDetector {
         for draft in await Self.read(try await find(transcript), in: transcript, on: today) {
             settled.append((draft, try await settle(draft, transcript)))
         }
-        return CallPlans(settled)
+        return await Self.settle(settled)
     }
 
     /// Off the main thread, because a long call takes a moment.
@@ -33,6 +33,12 @@ struct PlanDetector {
         _ found: [FoundPlan], in transcript: Transcript, on today: PlanDay
     ) async -> [PlanDraft] {
         PlanDraft.all(found, in: transcript, today: today)
+    }
+
+    @concurrent private static func settle(
+        _ settled: [(draft: PlanDraft, outcome: PlanOutcome)]
+    ) async -> CallPlans {
+        CallPlans(settled)
     }
 
     // MARK: First question

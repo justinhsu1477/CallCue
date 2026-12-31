@@ -35,7 +35,10 @@ public struct PlanDraft: Sendable {
             SpokenLine($0.text, speaker: $0.speaker, today: today, context: &context)
         }
         // "沒有計畫" is how the model sometimes says that it found nothing. "掰掰" is no plan.
-        let named = found.filter { $0.title.prefixMatch(of: /沒有|無|掰|再見/) == nil }
+        let named = found.filter {
+            $0.title.wholeMatch(
+                of: /(?:沒有?|無)(?:任何|其他|明確的?)?(?:計畫|計劃|約定|安排|行程|活動)?|掰掰?|再見/) == nil
+        }
         // The model sometimes counts past the end of a short call.
         let clamped = named.map {
             FoundPlan(
@@ -81,10 +84,7 @@ public struct PlanDraft: Sendable {
         let new = days(later).subtracting(old)
         guard !old.isEmpty, !new.isEmpty else { return nil }
         // The refusal that led to the next day is often the last line of the earlier report.
-        let mayMove = lines[end...later.upperBound].contains {
-            $0.declines || SpokenReply($0.text).givesReason || $0.returnsToEarlier || $0.callsOff
-                || $0.text.contains(/改|換|不然|還是|挪|移|提早|提前/)
-        }
+        let mayMove = lines[end...later.upperBound].contains(where: \.mayMove)
         // "那明天見" at the end repeats the first plan. Without a word of the second it is one plan.
         let isShared = !days(later).isDisjoint(with: old)
         let isAccepted = later.contains { index in
@@ -130,8 +130,9 @@ public struct PlanDraft: Sendable {
     ) {
         self.found = found
         // The model mixes up two lunches, so the days and times of one are no choice for the other.
-        reading = PlanReading(lines, range: range, isAlone: hasTwin)
         title = SpokenTitle.clean(found.title, in: transcript, today: today)
+        reading = PlanReading(
+            lines, range: range, titleWords: Self.words(of: title), isAlone: hasTwin)
         place = SpokenPlace.clean(
             found.place, title: found.title, in: transcript, today: today)
         lineNumbers = hasTwin ? range.lowerBound + 1...range.upperBound + 1 : nil
@@ -215,6 +216,11 @@ public struct PlanDraft: Sendable {
         case .day(let day):
             let named = Self.without(
                 others.compactMap(\.outcome.day.picked), day, in: near, value: \.value)
+            // The trip back is a detail of the plan and does not take its day away.
+            let ownDays = Self.without(
+                others.filter { $0.outcome.ending == .stands }.compactMap(\.outcome.day.picked),
+                day,
+                in: near, value: \.value)
             // After "明天吃火鍋" and "禮拜六也吃火鍋", "明天見" is about the first of the two.
             let isTwins = others.contains { other in
                 other.draft.found.hasSameTitle(as: found)
@@ -222,12 +228,40 @@ public struct PlanDraft: Sendable {
                     && other.draft.nearDays.contains { $0.day == day }
             }
             agreed = checked(day, against: named).union(isTwins ? named.map(\.value) : [])
+                .union(stillAgreed(before: day, in: ownDays, where: isSettled(_:in:)))
         }
         let open = agreed.reduce(into: agreed) { open, day in
             open.formUnion(leftOpen(with: day, among: near))
             open.formUnion(alternative(to: day))
         }
         return open.count == 1 && isShakenByUnread ? [] : open.sorted()
+    }
+
+    /// The day or time agreed before another one was named, when nothing between them moves the plan.
+    /// In "禮拜六去泡溫泉，住一晚" and then "禮拜天幾點回來" the trip still starts on Saturday.
+    private func stillAgreed<Value: Hashable>(
+        before new: Value, in named: [Named<Value>], where isAgreed: (Int, [Named<Value>]) -> Bool
+    ) -> Set<Value> {
+        let first = named.first { $0.value == new }?.line ?? 0
+        let earlier = named.indices.last {
+            named[$0].line < first && named[$0].value != new && isAgreed($0, named)
+        }
+        guard let earlier,
+            !lines[named[earlier].line...].dropFirst().contains(where: { line in
+                line.mayMove || line.isAlternative
+                    || line.shifts.contains {
+                        !$0.isNeighbour || $0.isDay(ofPlanWith: Self.words(of: title), in: line)
+                    }
+            })
+        else { return [] }
+        return [named[earlier].value]
+    }
+
+    /// Whether the other speaker said yes to it, also when it was only told, as in "禮拜六去看展".
+    private func isSettled<Value: Equatable>(_ index: Int, in named: [Named<Value>]) -> Bool {
+        isAccepted(index, in: named)
+            || stance(index, in: named) == .mentions
+                && reply(to: named[index].line)?.isAcceptance ?? false
     }
 
     /// Whether the last day named for the plan is one that code cannot work out, as in
@@ -376,11 +410,7 @@ public struct PlanDraft: Sendable {
             lines[(last.line + 1)...].contains(where: \.returnsToEarlier)
             && (isRefused || lines[named[first].line].isAlternative)
         guard isRefused || isTakenBack else { return nil }
-        let agreed = named[..<first].indices.last {
-            isAccepted($0, in: named)
-                || stance($0, in: named) == .mentions
-                    && reply(to: named[$0].line)?.isAcceptance ?? false
-        }
+        let agreed = named[..<first].indices.last { isSettled($0, in: named) }
         guard let agreed else { return isTakenBack ? named[..<first].last?.value : nil }
         let value = named[agreed].value
         let wasGivenUp = named.indices.contains {
@@ -438,7 +468,8 @@ public struct PlanDraft: Sendable {
         if let moved = movedPeriod {
             near = near.compactMap { time in
                 let readings = time.readings.filter { PlanTime.isIn(moved.period, $0) }
-                return time.line > moved.line
+                // An hour that the model picked is never taken away.
+                return time.line > moved.line || outcome.time?.matches(time.readings) ?? false
                     ? time
                     : readings.isEmpty
                         ? nil
@@ -450,9 +481,16 @@ public struct PlanDraft: Sendable {
         }
         // In "禮拜四七點吃飯，禮拜天十點開會" the ten belongs to the other day.
         let sameDay = near.filter {
-            !reading.daysInForce($0.line, before: $0.range.lowerBound).isDisjoint(with: days)
+            reading.daysInForce($0.line, before: $0.range.lowerBound)
+                .map { !$0.isDisjoint(with: days) } ?? false
         }
         if !sameDay.isEmpty { near = sameDay }
+        // While the day is open, so is the hour that was said for one of the days. "禮拜天三點回來"
+        // says nothing about a trip that starts on Saturday.
+        let elsewhere = near.filter { isSaidForAnother($0, than: days) }
+        if elsewhere.count == near.count { near = [] }
+        if near.isEmpty, !nearTimes.isEmpty { return [] }
+        if !elsewhere.isEmpty { return Self.choices(near).flatMap(\.readings) }
         near = Self.without(others.compactMap(\.outcome.time), outcome.time, in: near) { mention in
             timeChoices.first { $0.matches(mention.readings) }
                 ?? TimeChoice(readings: mention.readings)
@@ -473,32 +511,57 @@ public struct PlanDraft: Sendable {
             choices.first { $0.matches(mention.readings) }.map { (mention.line, mention.range, $0) }
         }
         let same = choices.first { $0.matches(picked.readings) } ?? picked
-        let agreed = checked(same, against: named)
+        // "好啊，我六點下班" agrees to the plan and offers no six o'clock. "好啊，可是不能太晚" still
+        // agrees to the hour before it.
+        let earlier = stillAgreed(before: same, in: named) { index, named in
+            let line = named[index].line
+            let isAgreedWithLimit =
+                stance(index, in: named) == .offers
+                && reply(to: line).map { $0.startsWithYes && $0.times.isEmpty } ?? false
+            return !lines[line].isAcceptance && (isAccepted(index, in: named) || isAgreedWithLimit)
+        }
+        let agreed = checked(same, against: named).union(earlier)
         guard agreed.count == 1, let only = agreed.first else { return agreed.flatMap(\.readings) }
         return leftOpen(with: only, among: named).flatMap(\.readings)
+    }
+
+    /// Whether an hour was said together with a day that is not, or not surely, the plan's, after the
+    /// plan's own day was named and without moving it.
+    private func isSaidForAnother(_ time: TimeMention, than days: [PlanDay]) -> Bool {
+        let own = nearDays.filter {
+            $0.line == time.line && $0.range.upperBound <= time.range.lowerBound
+        }.map(\.day)
+        guard !own.isEmpty, let last = own.last,
+            let first = nearDays.first(where: { days.contains($0.day) }),
+            first.line < time.line, first.day != last, !own.contains(first.day)
+        else { return false }
+        return !lines[first.line...time.line].dropFirst().contains(where: \.mayMove)
     }
 
     /// Whether the words around a time say what the plan is, as in "晚上七點再去吃火鍋".
     private func isNamed(beside time: TimeMention) -> Bool {
         let text = lines[time.line].text
         let clause = text[time.range.lowerBound...].prefix { !"，,。？?！!".contains($0) }
-        return titleWords.contains(where: clause.contains)
+        return Self.words(of: title).contains(where: clause.contains)
     }
 
     /// Every two characters of the title that stand together.
-    private var titleWords: [String] { zip(title, title.dropFirst()).map { String([$0, $1]) } }
+    private static func words(of title: String) -> [String] {
+        zip(title, title.dropFirst()).map { String([$0, $1]) }
+    }
 
     /// A part of the day that the plan moved to after its last hour was named.
     private var movedPeriod: (line: Int, period: String)? {
         guard let line = range.last(where: { lines[$0].movedPeriod != nil }),
-            let period = lines[line].movedPeriod,
+            let moved = lines[line].movedPeriod,
             nearTimes.contains(where: { $0.line < line }),
-            !nearTimes.contains(where: { $0.line >= line }),
-            !SpokenReply(lines[line].text).declines || lines[line].isAlternative
-                || lines[line].text.hasSuffix(period),
-            !(reply(to: line).map { $0.declines || SpokenReply($0.text).givesReason } ?? false)
+            !nearTimes.contains(where: { $0.line >= line })
         else { return nil }
-        return (line, period)
+        let reply = reply(to: line)
+        let isRefused = reply.map { $0.declines || SpokenReply($0.text).givesReason } ?? false
+        let isAccepted = reply?.isAcceptance ?? false || lines[line].text.contains("好了")
+        guard !isRefused, moved.isClear || isAccepted else { return nil }
+        return (line, moved.period)
     }
 
     /// Whether the speakers name the plan's day or time once more after everything else, so that it
@@ -560,7 +623,7 @@ public struct PlanDraft: Sendable {
         // "阿明的婚禮延後了" is about something else. "看來要延期了" is about what was just said.
         let isAboutThis =
             line.text.contains(/^[喔哦嗯啊欸好那，, ]*(?:我看|看來|可能|只能|先|就|要)*延/)
-            || titleWords.contains(where: line.text.contains)
+            || Self.words(of: title).contains(where: line.text.contains)
             || line.days.contains { day in
                 // "我考試延期了，禮拜五可以去" puts off nothing on Friday.
                 reading.days.contains { $0.day == day.day }
@@ -611,11 +674,6 @@ public struct PlanDraft: Sendable {
             $0 + title.distance(from: $1.range.lowerBound, to: $1.range.upperBound)
         }
         return title.count - named <= 1
-    }
-
-    /// Whether the speakers put it off, as in "改天有空再去". Without a day it is not worth a mention.
-    var isVague: Bool {
-        lines[found.lines].contains { $0.text.contains(/改天|有空再|找時間|下次|再說/) }
     }
 
     /// Whether they meet without seeing each other in person, as in an online interview.

@@ -33,10 +33,12 @@ public struct Plan: Codable, Hashable, Sendable {
     }
 
     /// Takes what a second report of the same plan knows better.
-    mutating func fillIn(from other: Plan) {
+    ///
+    /// - Parameter isDetail: It is about a part of the plan, whose hour is not the plan's: "三點回來".
+    mutating func fillIn(from other: Plan, isDetail: Bool = false) {
         // "火鍋" in "晚上七點的火鍋" is no place, even when the second report says so.
         place = place ?? other.place.flatMap { title.contains($0) ? nil : $0 }
-        if let better = other.time,
+        if !isDetail, let better = other.time,
             time.map({
                 better.options.count < $0.options.count
                     && Set(better.options).isSubset(of: $0.options)
@@ -146,13 +148,13 @@ public struct CallPlans: Sendable {
                 wider.fillIn(from: kept[same].plan)
                 kept[same] = (draft, wider)
             } else {
-                kept[same].plan.fillIn(from: plan)
+                kept[same].plan.fillIn(from: plan, isDetail: outcome.ending == .detail)
             }
         }
         plans = kept.map(\.plan).sorted { $0.days[0] < $1.days[0] }
         // The model sometimes reports one plan twice, once without a day. Any other plan is mentioned.
         let withoutDay = undated.filter { draft, ending in
-            !draft.isVague && !draft.isPast
+            !draft.isPast
                 && !kept.contains {
                     $0.draft.isClose(to: draft)
                         && (ending == .detail || $0.draft.found.hasSameTitle(as: draft.found))

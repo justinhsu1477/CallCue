@@ -11,8 +11,14 @@ struct SpokenLine {
     /// The last period that is offered without a day or an hour, as in "早上可以" or "中午一起吃飯".
     /// "早上我有課" offers nothing.
     let offeredPeriod: String?
-    /// The part of the day that something moves to without an hour, as in "改下午好不好".
-    let movedPeriod: String?
+    /// A part of the day without an hour that the plan may move to.
+    let movedPeriod: MovedPeriod?
+
+    struct MovedPeriod {
+        let period: String
+        /// "改下午好不好" says that it is a move. "那下午呢" only counts once someone accepts it.
+        let isClear: Bool
+    }
 
     /// - Parameter context: What the lines before named.
     init(_ text: String, speaker: Speaker, today: PlanDay, context: inout DayContext) {
@@ -31,11 +37,7 @@ struct SpokenLine {
                 of:
                     /(早上|上午|中午|下午|傍晚|晚上)(?=可以|好|行|都|一起|見|吧|啊|呢|嗎|(?:出門|出發|集合)(?!的|時|前|後)|[，,。？?]|$)/
             ).map { ($0.output.1, $0.range) })
-        movedPeriod = withoutHour(
-            text.matches(
-                of:
-                    /(?:(?:改|換|還是|不然)[^，,。？?]{0,4})?(早上|上午|中午|下午|傍晚|晚上)(?=好不好|好了|[呢嗎吧]|(?:可以|行)?[啊喔嗎]?[，,。？?！!\s]*$)/
-            ).map { ($0.output.1, $0.range) })
+        movedPeriod = Self.movedPeriod(in: text)
     }
 
     /// The period spoken right after a day, as in "禮拜五晚上", when it does not belong to another
@@ -49,6 +51,39 @@ struct SpokenLine {
 }
 
 extension SpokenLine {
+    /// The words between two punctuation marks or pauses.
+    static func clauses(of text: String) -> [Substring] {
+        text.split { "，,。？?！!；;… ".contains($0) }
+    }
+
+    /// The clause that a word stands in, together with a request right after it, as in
+    /// "晚半小時，好不好".
+    func clause(around range: Range<String.Index>) -> Substring {
+        let clauses = Self.clauses(of: text)
+        guard let index = clauses.firstIndex(where: { $0.endIndex >= range.upperBound }) else {
+            return text[range]
+        }
+        let start = min(clauses[index].startIndex, range.lowerBound)
+        let next = clauses[index...].dropFirst().first
+        let isRequest = next?.wholeMatch(of: /(?:這樣)?(?:好不好|好嗎|可以嗎|可不可以|行嗎|方便嗎)/) != nil
+        return text[start..<(isRequest ? next! : clauses[index]).endIndex]
+    }
+
+    /// "改下午好不好", or a clause that is nothing but a proposal, as "下午可以嗎" is. "待到下午" and
+    /// "你下午有事嗎" move nothing.
+    private static func movedPeriod(in text: String) -> MovedPeriod? {
+        let move =
+            /.*(?:改|換|還是|不然)(?:到|成|約)?[^到]{0,4}?(早上|上午|中午|下午|傍晚|晚上)(?:好不好|可不可以|可以|好了|行|[呢嗎吧啊喔])*/
+        let proposal =
+            /[喔哦嗯啊欸好那就]*(早上|上午|中午|下午|傍晚|晚上)(?:好不好|可不可以|可以|好了|行|[呢嗎吧啊喔])+/
+        let clauses = clauses(of: text)
+        if let period = clauses.compactMap({ $0.wholeMatch(of: move)?.output.1 }).last {
+            return MovedPeriod(period: String(period), isClear: true)
+        }
+        return clauses.compactMap { $0.wholeMatch(of: proposal)?.output.1 }.last
+            .map { MovedPeriod(period: String($0), isClear: false) }
+    }
+
     /// Whether the line suggests or settles something, as in "那禮拜天呢？" or "改禮拜天好了", and does
     /// not only mention a day, as in "我姐禮拜天生日".
     var isProposal: Bool {
@@ -69,6 +104,9 @@ extension SpokenLine {
         let clause = text[match.range.upperBound...].prefix { !"，,。！!".contains($0) }
         return isWhole || !clause.contains(/[嗎？?]/)
     }
+
+    /// Whether it starts with a yes, also when a "but" follows.
+    var startsWithYes: Bool { text.prefixMatch(of: /[喔哦嗯啊，, ]*好[啊喔的呀，,]/) != nil }
 }
 
 extension SpokenLine {
@@ -83,6 +121,12 @@ extension SpokenLine {
     var returnsToEarlier: Bool {
         text.contains(/(?:不|別|不用|不要)[改換](?![到成])|照舊|照原[本來]|原[本來]的?(?:那天|時間|就好)|維持原/)
             && !text.contains(/地點|地方|其他|[嗎？?]|不行|沒辦法/)
+    }
+
+    /// Whether it may move the plan or speaks against what was agreed.
+    var mayMove: Bool {
+        declines || SpokenReply(text).givesReason && !startsWithYes || returnsToEarlier || callsOff
+            || text.contains(/改|換|不然|還是|挪|移|提早|提前/)
     }
 
     /// Whether it drops the whole plan.
@@ -110,7 +154,7 @@ struct SpokenReply {
 
     var declines: Bool {
         text.contains(
-            /不[太大]?(?:行|方便|[Oo][Kk])|不可以|不能|不要(?=[啦了喔啊吧，,。！!\s]|$)|沒辦法|沒有辦法|沒有?空|沒有?時間|沒有很方便|哪有空|不在|來不及|走不開/
+            /不[太大]?(?:行|方便|[Oo][Kk])|不可以|不能(?!太)|不要(?=[啦了喔啊吧，,。！!\s]|$)|沒辦法|沒有辦法|沒有?空|沒有?時間|沒有很方便|哪有空|不在|來不及|走不開/
         ) && !isQuestion
     }
 
@@ -134,6 +178,37 @@ struct SpokenShift {
     let range: Range<String.Index>
     /// "隔天" and "前一天" name another day beside the last one. "晚一天" moves it.
     var isNeighbour = false
+    /// The words may only be about someone who comes late, as in "可能會晚十分鐘".
+    var isOpen = false
+
+    /// What a shift says about the plan, or nil when it only says that one person comes late or early,
+    /// as in "我可能會晚十分鐘".
+    func inPlan(of line: SpokenLine) -> SpokenShift? {
+        let clause = line.clause(around: range)
+        let isProposal = clause.contains(/好不好|好嗎|可以|可不可以|[行嗎吧呢]|好了|我們|改|想|就/)
+        let isLate = clause.contains(/會|可能|大概|應該/)
+        if !isProposal, clause.contains(/[我你他她](?!們)/) { return nil }
+        var shift = self
+        shift.isOpen = isLate || !isProposal && line.text[range].contains(/^[早晚慢]/)
+        return shift
+    }
+
+    /// Whether "隔天" is a day of the plan: its clause proposes the day or says what the plan does
+    /// then. "隔天還要上班" and "隔天要早起" do neither.
+    func isDay(ofPlanWith titleWords: [String], in line: SpokenLine) -> Bool {
+        let clause = line.clause(around: range)
+        let after = line.text[range.upperBound..<max(range.upperBound, clause.endIndex)]
+        let isProposal =
+            after.wholeMatch(
+                of:
+                    /(?:早上|上午|中午|下午|傍晚|晚上)?(?:好不好|可不可以|可以|好了|好嗎|行|怎麼樣|[呢嗎吧啊喔，, ])+/
+            ) != nil || line.text[..<range.lowerBound].contains(/(?:改|換|延|挪|移)[到成]?$/)
+        let hasTime = line.times.contains {
+            $0.range.lowerBound >= range.upperBound && $0.range.upperBound <= clause.endIndex
+        }
+        return isProposal || titleWords.contains(where: clause.contains)
+            || hasTime && !after.contains(/要|得|有/)
+    }
 
     static func all(in text: String) -> [SpokenShift] {
         // "會晚半小時到" is being late, not a new time.

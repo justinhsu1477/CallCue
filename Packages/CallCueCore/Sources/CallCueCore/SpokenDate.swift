@@ -68,8 +68,13 @@ struct SpokenDate {
     }
 
     private static func relativeDays(in text: String, today: PlanDay) -> [SpokenDate] {
-        text.matches(of: /大*後天|明後天|明天|明(?=[早晚])|今天|今(?=[早晚])/).flatMap {
+        text.matches(of: /大*後天|明後天|明天|明(?=[早晚])|今天|今(?=[早晚])|大*前天|昨天|昨(?=[早晚])/).flatMap {
             match -> [SpokenDate] in
+            // A day that has passed counts too: "昨天…晚上十點" says nothing about tomorrow's ten.
+            if match.output.contains(/[昨前]/) {
+                return text[..<match.range.lowerBound].last.map { "以之".contains($0) } ?? false
+                    ? [] : [SpokenDate(day: nil, range: match.range)]
+            }
             let offsets: [Int]
             switch match.output {
             case "明後天": offsets = [1, 2]
@@ -147,7 +152,11 @@ struct SpokenDate {
             if let second = text[match.range.upperBound...].prefixMatch(
                 of: /(、|或是?|或者|還是|跟|和)?([一二三四五六])(?![點点個位人月號十天次半起定樣:])/),
                 let other = self.weekday(second.output.2),
-                second.output.1 != nil || other == weekday + 1
+                second.output.1 != nil || other == weekday + 1,
+                // "跟一些同學", "跟二姐" and "六福村" name no day.
+                second.output.1.map({ !"跟和".contains($0) }) ?? false
+                    || text[second.range.upperBound...].prefixMatch(
+                        of: /$|[，,。？?！!\s都也可有我你要不沒去來到在早上中下晚一的哪選吧呢嗎]/) != nil
             {
                 let range = match.range.lowerBound..<second.range.upperBound
                 return [weekday, other].map { date($0, range, isEither: true) }
