@@ -28,7 +28,11 @@ struct MainView: View {
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             VStack(spacing: 0) {
-                // Outside the switch, so that no page can leave out a call in progress.
+                // Outside the switch, so that no page can leave out a lost list or a call in progress.
+                if let problem = desk.loadProblem {
+                    LoadProblemBar(problem: problem, dismiss: desk.dismissLoadProblem).padding()
+                    Divider()
+                }
                 if monitor.activeStatus != nil || (page ?? .call) == .call {
                     CallStatusBar(monitor: monitor).padding()
                     Divider()
@@ -44,6 +48,23 @@ struct MainView: View {
             }
         }
         .frame(minWidth: 720, minHeight: 480)
+    }
+}
+
+/// Why the pending list from the last launch is missing. It stays until the user has read it.
+private struct LoadProblemBar: View {
+    let problem: String
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Label(problem, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            Button("知道了", action: dismiss)
+        }
+        .font(.callout)
     }
 }
 
@@ -74,14 +95,6 @@ private struct PendingCards: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let problem = desk.loadProblem {
-                HStack(alignment: .firstTextBaseline) {
-                    Label(problem, systemImage: "exclamationmark.triangle")
-                    Spacer()
-                    Button("知道了") { desk.dismissLoadProblem() }
-                }
-                .font(.callout)
-            }
             if let problem = desk.saveProblem {
                 Label(problem, systemImage: "exclamationmark.triangle").font(.callout)
             }
@@ -107,6 +120,10 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 12) {
             if monitor.activeStatus != nil {
                 CallStatusBar(monitor: monitor)
+                Divider()
+            }
+            if let problem = desk.loadProblem {
+                LoadProblemBar(problem: problem, dismiss: desk.dismissLoadProblem)
                 Divider()
             }
             Text("待處理").font(.headline)

@@ -4,21 +4,178 @@ import FoundationModels
 
 /// Finds plans in a finished call with Apple's on-device model.
 ///
-/// The model only decides whether there is a plan and which lines are about it. `CallPlans` reads
-/// the day and time from those lines (ADR-0004).
+/// It asks twice. First: which plans are there, and in which lines? `PlanDraft` then reads every day
+/// and time from the words. Then, for each plan: does it still stand, and which of those days and
+/// times was agreed last? The model never states a day or time of its own (ADR-0004).
 struct PlanDetector {
-    private static let instructions = """
+    typealias Transcript = CallCueCore.Transcript
+
+    /// - Parameters:
+    ///   - today: The day of the call, which "明天" counts from.
+    ///   - find: Answers the first question. The experiment passes other answers here.
+    ///   - settle: Answers the second question for one plan.
+    nonisolated(nonsending) func plans(
+        in transcript: Transcript, on today: PlanDay,
+        find: nonisolated(nonsending) (Transcript) async throws -> [FoundPlan] = Self.find(in:),
+        settle: nonisolated(nonsending) (PlanDraft, Transcript) async throws -> PlanOutcome = Self
+            .outcome(of:in:)
+    ) async throws -> CallPlans {
+        let transcript = transcript.withWholeSentences
+        var settled: [(draft: PlanDraft, outcome: PlanOutcome)] = []
+        for draft in PlanDraft.all(try await find(transcript), in: transcript, today: today) {
+            settled.append((draft, try await settle(draft, transcript)))
+        }
+        return CallPlans(settled)
+    }
+
+    // MARK: First question
+
+    private static let findInstructions = """
         The person's locale is zh_TW. You MUST respond in Traditional Chinese.
         You read the transcript of a finished phone call in Taiwanese Mandarin. Each line has a \
-        number and a speaker. List the future plans that both speakers agreed to do on a named \
-        day. Meeting up, visiting and picking something up all count.
-        Do NOT list past events, vague ideas without a day (改天, 有空再約), declined invitations, \
-        cancelled plans, or things only one person will do. When a plan was moved, list only the \
-        final version. When you are unsure whether they agreed, list it.
+        number and a speaker. List every future plan that the two speakers arrange with each other \
+        for a named day: doing something together, eating out, visiting, helping, giving a ride or \
+        picking something up all count.
+        List each activity once, even when it is mentioned again at the goodbye. When its day or \
+        time was moved, or a move was refused, it is still one plan. When you are unsure whether \
+        they agreed, list it.
+        Do NOT list past events, vague ideas without a day, declined invitations, or things that \
+        only one of them or other people will do, such as work, a doctor's visit, a show on \
+        television or a shop's opening hours.
         """
 
-    /// - Parameter today: The day of the call, which "明天" counts from.
-    func plans(in transcript: CallCueCore.Transcript, on today: PlanDay) async throws -> CallPlans {
+    nonisolated(nonsending) static func find(in transcript: Transcript) async throws -> [FoundPlan]
+    {
+        let answer = try await Self.respond(upTo: 600) { model, options in
+            try await LanguageModelSession(model: model, instructions: Self.findInstructions)
+                .respond(
+                    to: Self.prompt(transcript), generating: Answer.self, options: options
+                ).content
+        }
+        return answer.plans.filter { 1 <= $0.firstLine && $0.firstLine <= $0.lastLine }.map {
+            FoundPlan(
+                title: $0.title, place: $0.place, lines: ($0.firstLine - 1)...($0.lastLine - 1))
+        }
+    }
+
+    // MARK: Second question
+
+    private static let outcomeInstructions = """
+        The person's locale is zh_TW. You MUST respond in Traditional Chinese.
+        You read the transcript of a finished phone call in Taiwanese Mandarin and answer about \
+        one plan in it. Read to the end of the call. A new day or time counts only when the other \
+        speaker accepts it. When the other speaker cannot make it, the earlier one stays. Choose \
+        \(cannotTell) when you cannot tell.
+        """
+    private static let cannotTell = "看不出來"
+    private static let together = "兩人會碰面或一起做"
+    private static let apart = ["兩人不會碰面，各做各的", "別人的事"]
+    private static let ownPlan = "另外一件事"
+    private static let unknownDay = "換到其他日子"
+    private static let noTime = "沒有說幾點"
+
+    nonisolated(nonsending) static func outcome(
+        of draft: PlanDraft, in transcript: Transcript
+    ) async throws -> PlanOutcome {
+        let days = draft.dayChoices.map { (label: $0.spokenLabel, day: $0) }
+        let times = draft.timeChoices.map { (label: $0.label, time: $0) }
+        // Saying what was said last before choosing makes the choices far better.
+        var questions = [
+            DynamicGenerationSchema.Property(
+                name: "reason",
+                description: "One short sentence: what the speakers said last about this plan",
+                schema: .init(type: String.self)),
+            Self.question(
+                "who", "Whether the two speakers will see each other or do this together",
+                [Self.together] + Self.apart),
+        ]
+        let detail = draft.mayBelongTo.map { "只是「\($0)」的一部分" }
+        if let detail {
+            questions.append(
+                Self.question(
+                    "part", "Whether this is a plan of its own or a detail of the other one",
+                    [Self.ownPlan, detail]))
+        }
+        if draft.needsDay {
+            let unknown = draft.mayMoveToUnknownDay ? [Self.unknownDay] : []
+            questions.append(
+                Self.question(
+                    "day", "The day both speakers agreed on last", days.map(\.label) + unknown))
+        }
+        if draft.needsTime {
+            questions.append(
+                Self.question(
+                    "time", "The time both speakers agreed on last for this plan",
+                    times.map(\.label) + [Self.noTime]))
+        }
+        let prompt = """
+            \(Self.prompt(transcript))
+
+            Days named in the call:
+            \(draft.dayWords.map { "\($0.words) = \($0.day.spokenLabel)" }.joined(separator: "\n"))
+
+            Times named in the call:
+            \(draft.timeWords.map { "\($0.words) = \($0.time.label)" }.joined(separator: "\n"))
+
+            The plan: \(draft.title)
+            """
+        let schema: GenerationSchema
+        do {
+            schema = try GenerationSchema(
+                root: .init(name: "Outcome", properties: questions), dependencies: [])
+        } catch {
+            throw PlanDetectionError.failed
+        }
+        let answer: GeneratedContent
+        do {
+            answer = try await Self.respond(upTo: 150) { model, options in
+                try await LanguageModelSession(
+                    model: model, instructions: Self.outcomeInstructions
+                ).respond(to: prompt, schema: schema, options: options).content
+            }
+        } catch PlanDetectionError.failed {
+            // One missing answer must not hide the plan. The user decides.
+            return PlanOutcome(ending: .stands, day: .cannotTell, time: nil)
+        }
+        func choice(_ name: String) -> String? {
+            try? answer.value(String.self, forProperty: name)
+        }
+        let day = choice("day")
+        return PlanOutcome(
+            // Being unsure is no reason to drop a plan (ADR-0002).
+            ending: Self.apart.contains(choice("who") ?? "")
+                ? .fellThrough : detail != nil && choice("part") == detail ? .detail : .stands,
+            day: day == Self.unknownDay
+                ? .unknown : days.first { $0.label == day }.map { .day($0.day) } ?? .cannotTell,
+            time: times.first { $0.label == choice("time") }?.time)
+    }
+
+    private static func question(
+        _ name: String, _ description: String, _ choices: [String]
+    ) -> DynamicGenerationSchema.Property {
+        .init(
+            name: name, description: description,
+            schema: .init(name: name + "Choice", anyOf: choices + [cannotTell]))
+    }
+
+    // MARK: Both
+
+    private static func prompt(_ transcript: Transcript) -> String {
+        transcript.lines.enumerated().map { index, line in
+            "\(index + 1). \(line.speaker == .user ? "我" : "對方")：\(line.text)"
+        }.joined(separator: "\n")
+    }
+
+    /// - Parameters:
+    ///   - tokens: The longest useful answer. Now and then the model repeats itself without end, which
+    ///     took minutes until its memory was full. It is then asked once more, less strictly.
+    ///   - ask: Makes a new session each time, so nothing carries over from one call to the next.
+    nonisolated(nonsending) private static func respond<Content>(
+        upTo tokens: Int,
+        _ ask:
+            nonisolated(nonsending) (SystemLanguageModel, GenerationOptions) async throws ->
+            Content
+    ) async throws -> Content {
         let model = SystemLanguageModel.default
         if case .unavailable(let reason) = model.availability {
             throw PlanDetectionError(reason)
@@ -26,56 +183,66 @@ struct PlanDetector {
         guard model.supportsLocale(Locale(identifier: "zh_TW")) else {
             throw PlanDetectionError.languageNotSupported
         }
-        let prompt = transcript.lines.enumerated().map { index, line in
-            "\(index + 1). \(line.speaker == .user ? "我" : "對方")：\(line.text)"
-        }.joined(separator: "\n")
+        for sampling in [GenerationOptions.SamplingMode.greedy, .random(top: 5, seed: 1)] {
+            do {
+                let options = GenerationOptions(
+                    samplingMode: sampling, maximumResponseTokens: tokens)
+                return try await ask(model, options)
+            } catch LanguageModelError.contextSizeExceeded {
+                throw PlanDetectionError.callTooLong
+            } catch let error as CancellationError {
+                throw error
+            } catch {
+                // The original error can quote the conversation, so it goes no further.
+                continue
+            }
+        }
+        throw PlanDetectionError.failed
+    }
+}
 
-        // A new session each time, so nothing carries over from one call to the next.
-        let session = LanguageModelSession(model: model, instructions: Self.instructions)
-        let answer: Answer
-        do {
-            answer = try await session.respond(
-                to: prompt, generating: Answer.self,
-                options: GenerationOptions(samplingMode: .greedy)
-            ).content
-        } catch LanguageModelError.contextSizeExceeded {
-            throw PlanDetectionError.callTooLong
-        } catch let error as CancellationError {
-            throw error
-        } catch {
-            // The original error can quote the conversation, so it goes no further.
-            throw PlanDetectionError.failed
+extension PlanDay {
+    /// "1月8日 禮拜五"
+    fileprivate var spokenLabel: String {
+        "\(month)月\(day)日 禮拜\(["一", "二", "三", "四", "五", "六", "日"][weekday])"
+    }
+}
+
+extension TimeChoice {
+    /// "晚上 7:00", or "7:00" when it can be either half of the day.
+    fileprivate var label: String {
+        guard readings.count > 1, let first = readings.first else {
+            return readings.first?.label ?? ""
         }
-        let found = answer.plans.filter { 1 <= $0.firstLine && $0.firstLine <= $0.lastLine }.map {
-            FoundPlan(
-                title: $0.title, place: $0.place, lines: ($0.firstLine - 1)...($0.lastLine - 1))
-        }
-        return CallPlans(found, in: transcript, today: today)
+        return first.label.split(separator: " ").last.map(String.init) ?? ""
     }
 }
 
 @Generable
 private struct Answer {
     @Guide(
-        description: "Every plan both speakers agreed on. Empty when there is none.",
+        description: "Every plan the two speakers made. Empty when there is none.",
         .maximumCount(6))
     var plans: [AnsweredPlan]
 }
 
 @Generable
 private struct AnsweredPlan {
+    @Guide(
+        description:
+            "What the two speakers will do together, as a verb and its object in Traditional Chinese words they said, such as the thing to eat, watch, play or pick up. No day, time or place. Never only 見面"
+    )
+    var title: String
     @Guide(description: "Number of the first line about this plan")
     var firstLine: Int
     @Guide(
         description:
-            "Number of the last line about this plan, including replies that set the time or place")
+            "Number of the last line about this plan, including the goodbye that repeats it")
     var lastLine: Int
     @Guide(
         description:
-            "The activity in a few Traditional Chinese words the speakers said, such as a verb and its object. No day, time or place"
+            "The name of the place to meet or go to, exactly as spoken, or empty when none is spoken"
     )
-    var title: String
-    @Guide(description: "The meeting place exactly as spoken, or empty when none is spoken")
     var place: String
 }
 

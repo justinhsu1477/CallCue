@@ -91,4 +91,4 @@ Everything except this README is written in Traditional Chinese.
 - [docs/working-with-ai.md](docs/working-with-ai.md): how to request, review and accept work done by AI agents
 - [docs/engineering.md](docs/engineering.md): engineering rules for the Swift code, with sources
 - [docs/research/platform-limits.md](docs/research/platform-limits.md): platform limits, similar products, and what hasn't been tested yet
-- [experiments/plan-detection/](experiments/plan-detection/): an accuracy experiment using synthetic speech
+- [experiments/plan-detection/](experiments/plan-detection/): scores plan detection on invented calls with the real on-device model

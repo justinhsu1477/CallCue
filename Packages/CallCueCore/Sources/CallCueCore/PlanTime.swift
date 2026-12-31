@@ -21,6 +21,12 @@ public struct ClockTime: Codable, Hashable, Comparable, Sendable {
         return "\(period) \(clock):\(minute < 10 ? "0" : "")\(minute)"
     }
 
+    /// Nil when it would fall on another day than the plan's.
+    func adding(minutes: Int) -> ClockTime? {
+        let total = hour * 60 + minute + minutes
+        return total >= 0 ? ClockTime(hour: total / 60, minute: total % 60) : nil
+    }
+
     public static func < (a: ClockTime, b: ClockTime) -> Bool {
         (a.hour, a.minute) < (b.hour, b.minute)
     }
@@ -46,16 +52,27 @@ public struct PlanTime: Codable, Hashable, Sendable {
         if options.contains(clock) { chosen = clock }
     }
 
-    /// Whether people would keep the period in mind when moving to this hour. "晚上七點" moved to
-    /// "八點" stays in the evening, but "早上十點" moved to "一點" does not stay in the morning.
+    /// Whether people keep the period in mind when they name another hour. "晚上七點" and then
+    /// "八點" stays in the evening, but "早上十點" and then "一點" does not stay in the morning.
     static func isUsual(hour: Int, period: String) -> Bool {
         switch period {
         case "清晨", "早上", "上午", "早": (5...11).contains(hour)
         case "中午": (11...12).contains(hour) || hour == 1
-        case "下午": (1...6).contains(hour)
-        case "傍晚": (4...7).contains(hour)
+        case "下午", "傍晚": (1...9).contains(hour)
         case "晚上", "晚": (5...11).contains(hour)
         default: false
+        }
+    }
+
+    /// Whether a time on the clock lies in a period such as "下午".
+    static func isIn(_ period: String, _ clock: ClockTime) -> Bool {
+        switch period {
+        case "凌晨", "清晨": (0..<8).contains(clock.hour)
+        case "早上", "上午", "早": (5..<12).contains(clock.hour)
+        case "中午": (11..<14).contains(clock.hour)
+        case "下午": (12..<19).contains(clock.hour)
+        case "傍晚": (16..<20).contains(clock.hour)
+        default: clock.hour >= 17
         }
     }
 
@@ -92,8 +109,9 @@ struct SpokenTime {
     /// Every start time in a line, in the order spoken. "七點到九點" starts at seven, so its nine
     /// is left out.
     static func all(in text: String, days: [SpokenDate]) -> [SpokenTime] {
+        // A single digit after "點" needs "分" or "零": "十二點一起吃飯" is not 12:01.
         let pattern =
-            /(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))?(?:[，,、的約]|大概|大約|差不多)*([0-9]{1,2}|二十[一二三四]?|十[一二三四五六七八九]?|[零一二兩三四五六七八九])(?:[點点](半|一刻|三刻|(?:[0-9]{1,2}|[零一二三四五十]{1,3})分?)?|:([0-9]{2}))/
+            /(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))?(?:[，,、的約\s]|大概|大約|差不多)*([0-9]{1,2}|二十[一二三四]?|十[一二三四五六七八九]?|[零一二兩三四五六七八九])(?:[點点](?![心名餐])(半|一刻|三刻|[0-9]{1,2}分?|[零一二三四五六七八九]分|零[一二三四五六七八九]分?|[二三四五]?十[一二三四五六七八九]?分?)?|:([0-9]{2}))/
         var end: String.Index?
         // Reads only the words between the days, so that "禮拜二十點" is not 20:00.
         var starts = [text.startIndex]
