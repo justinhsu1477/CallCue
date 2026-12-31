@@ -181,34 +181,76 @@ extension CallMonitor {
 
 struct CallView: View {
     let monitor: CallMonitor
+    let summary: CallSummary
+    /// Whether the user went back from the picked lines to all words.
+    @State private var showsAllWords = false
+
+    private var session: ListeningSession { monitor.session }
+    private var hasSummary: Bool { !summary.parts.isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            DeviceNames(devices: monitor.devices)
-            if !monitor.session.channels.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ChannelRow(speaker: .other, channel: monitor.session.channels[.other])
-                    ChannelRow(speaker: .user, channel: monitor.session.channels[.user])
+            // Nothing is being heard while there is a summary, and in a small window it needs the room.
+            if hasSummary {
+                viewChoice
+            } else {
+                DeviceNames(devices: monitor.devices)
+                if !session.channels.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ChannelRow(speaker: .other, channel: session.channels[.other])
+                        ChannelRow(speaker: .user, channel: session.channels[.user])
+                    }
                 }
+                Divider()
             }
-            Divider()
-            if let note = monitor.session.missedStart {
-                Text(note).font(.callout).foregroundStyle(.secondary)
+            if hasSummary, !showsAllWords {
+                SummaryNote(summary: summary)
+                ScrollView {
+                    PickedLines(summary: summary)
+                }
+            } else {
+                if let problem = summary.problem { SummaryProblem(problem: problem) }
+                if let note = session.missedStart {
+                    Text(note).font(.callout).foregroundStyle(.secondary)
+                }
+                TranscriptView(transcript: session.transcript)
             }
-            TranscriptView(transcript: monitor.session.transcript)
             footer
         }
         .padding()
     }
 
+    private var viewChoice: some View {
+        Picker("要看的文字", selection: $showsAllWords) {
+            Text("摘要").tag(false)
+            Text("全部文字").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+
     private var footer: some View {
         HStack {
-            Text("文字只留到 CallCue 結束，不會存檔。")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            if summary.isPicking {
+                SummaryProgress()
+            } else {
+                Text("文字不會存檔。開始聽下一通（隔一分鐘以上）或結束 CallCue 就會刪除。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
-            Button("清除文字") { monitor.session.clearTranscript() }
-                .disabled(monitor.session.transcript.isEmpty)
+            Button("摘要") {
+                showsAllWords = false
+                summary.start(with: session.finishedParts)
+            }
+            .disabled(
+                session.isListening || session.transcript.isEmpty || summary.isPicking
+                    || hasSummary && !showsAllWords
+            )
+            .help("用 AI 挑出這通重要的句子")
+            Button("清除文字") { session.clearTranscript() }
+                .disabled(session.transcript.isEmpty)
         }
     }
 }
@@ -256,7 +298,7 @@ private struct TranscriptView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(parts) { part in
-                    if part.id != parts.first?.id { divider }
+                    if part.id != parts.first?.id { InterruptionDivider() }
                     lines(of: part.transcript)
                 }
             }
@@ -270,28 +312,38 @@ private struct TranscriptView: View {
         }
     }
 
-    private var divider: some View {
+    @ViewBuilder
+    private func lines(of transcript: Transcript) -> some View {
+        ForEach(Array(transcript.lines.enumerated()), id: \.offset) { _, line in
+            SpokenRow(speaker: line.speaker, text: line.text)
+        }
+        ForEach(Speaker.allCases, id: \.self) { speaker in
+            if let text = transcript.inProgress[speaker] {
+                SpokenRow(speaker: speaker, text: text).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// Marks where a call was interrupted.
+struct InterruptionDivider: View {
+    static let text = "中間斷過"
+
+    var body: some View {
         HStack {
             VStack { Divider() }
-            Text("中間斷過").font(.caption).foregroundStyle(.secondary)
+            Text(Self.text).font(.caption).foregroundStyle(.secondary)
             VStack { Divider() }
         }
         .accessibilityElement(children: .combine)
     }
+}
 
-    @ViewBuilder
-    private func lines(of transcript: Transcript) -> some View {
-        ForEach(Array(transcript.lines.enumerated()), id: \.offset) { _, line in
-            row(line.speaker, line.text)
-        }
-        ForEach(Speaker.allCases, id: \.self) { speaker in
-            if let text = transcript.inProgress[speaker] {
-                row(speaker, text).foregroundStyle(.secondary)
-            }
-        }
-    }
+struct SpokenRow: View {
+    let speaker: Speaker
+    let text: String
 
-    private func row(_ speaker: Speaker, _ text: String) -> some View {
+    var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(speaker.label).bold().frame(width: 40, alignment: .leading)
             Text(text)

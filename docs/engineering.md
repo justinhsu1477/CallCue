@@ -116,6 +116,18 @@
 - 模型丟出的錯誤可能帶有對話內容，所以不顯示也不記錄原始錯誤。
 - 本地模型一次最多讀 8192 個 token（實測讀到的數值）。太長的通話目前只會顯示說明，還沒做分段。
 
+## 挑摘要的句子
+
+改這一段的程式、字詞表或提示前後，都用 [experiments/key-lines](../experiments/key-lines/) 跑一次分數。以下都是用虛構通話實測的。
+
+- **模型只回答句子的編號**，原因和數字見 [ADR-0007](adr/0007-show-the-lines-that-matter.md)。
+- **一次只給 10 句，最多挑 5 句，每組都用新的 session。** 最後一組一定是最後 10 句，所以可能跟前一組重疊。
+- **差一兩個重點，不代表改好或改壞。** 前面多接一句，後面每一組就都移一句，挑的也跟著變：同樣 10 通，接回句子前抓到 46 個，接回後 45 個。只換掉人名和店名也會變。
+- **讀不了的那一組要全部列出來，只有招呼除外。** 多半是安全過濾拒絕無害的閒聊。整通都讀不了時也一樣，但上面那句話要改說模型讀不了，不能把整通說成 AI 挑的。
+- **同時問好幾件事不會失敗，只會排隊。** 同時開 12 個 session 都有答案，摘要和找約定一起跑時，挑的句子也跟單獨跑一樣。
+- **取消後，舊的答案仍可能回來。** 模型通常 0.2 秒內就停，但還是要在拿到答案後檢查 `Task.checkCancellation()`，才能改畫面。
+- **停止聽之後，最後幾個字還會晚一點到。** 摘要會先等辨識收尾，最多等 10 秒。
+
 ## 權限和簽章
 
 - 系統錄音要在 Info.plist 放 `NSAudioCaptureUsageDescription`，麥克風放 `NSMicrophoneUsageDescription`。
@@ -130,12 +142,15 @@
 
 - **背景工作從 App 啟動時開始，不要綁在視窗的 `.task`。** 視窗可能沒被建立，工作就完全不會跑。（實測）
 - **要叫出已經在執行的 CallCue，就用 `NSWorkspace` 再打開它一次。** 關掉的視窗會重新出現；`activate()` 只會把 App 帶到前面。（再打開一次是實測，`activate()` 沒有測）
-- **要讓視窗到別的 App 前面又不搶鍵盤，沒開就先 `openWindow`，再一律 `orderFrontRegardless()`，不要 `activate()`。** 被別的 App 完全蓋住的視窗，`isVisible` 仍是 true，所以不能只看它。視窗沒建立過、關掉、縮到 Dock、被蓋住或 App 被隱藏時都有效。（實測；LINE 全螢幕時還沒實測）
+- **要讓視窗到別的 App 前面又不搶鍵盤，沒開就先 `openWindow`，再一律 `orderFrontRegardless()`，不要 `activate()`。** 被別的 App 完全蓋住的視窗，`isVisible` 仍是 true，所以不能只看它。視窗沒建立過、關掉、縮到 Dock、被蓋住或 App 被隱藏時都有效。（實測；被蓋住的情況，是在螢幕沒鎖時看系統回報的視窗順序確認的。LINE 全螢幕時還沒實測）
 - **會換行的文字放進 `NavigationSplitView` 時，要給那一欄最小寬度。** 否則系統用很窄的寬度算高度，內容會比視窗高，上面的按鈕被切掉。（實測）
 
 ## 隱私
 
-- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`log show --last 1h --predicate 'subsystem == "CallCue"'`。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
+- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`/usr/bin/log show --last 1h --predicate 'subsystem == "CallCue"'`。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
+
+- **複製到剪貼簿時，用 `prepareForNewContents(with: .currentHostOnly)`**，否則文字會傳到使用者的其他裝置。這個限制沒有公開的方法可以讀回來，但系統會記下 `MakeGenerationLocalOnly`，用 `/usr/bin/log show --info` 看得到。（實測；沒有用第二台裝置試）
+- **在 zsh 腳本或 `zsh -c` 裡看紀錄，要寫 `/usr/bin/log`。** 只寫 `log` 會變成 zsh 自己的指令，只得到 `too many arguments`。一般的終端機視窗沒有這個問題。（實測）
 
 ## 測試
 

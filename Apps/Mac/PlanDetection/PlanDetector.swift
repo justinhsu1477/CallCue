@@ -62,7 +62,7 @@ struct PlanDetector {
         let answer = try await Self.respond(upTo: 600) { model, options in
             try await LanguageModelSession(model: model, instructions: Self.findInstructions)
                 .respond(
-                    to: Self.prompt(transcript), generating: Answer.self, options: options
+                    to: transcript.numbered(), generating: Answer.self, options: options
                 ).content
         }
         // A wrong line number is no reason to lose a plan.
@@ -125,7 +125,7 @@ struct PlanDetector {
                     times.map(\.label) + [Self.noTime]))
         }
         let prompt = """
-            \(Self.prompt(transcript))
+            \(transcript.numbered())
 
             Days named in the call:
             \(draft.dayWords.map { "\($0.words) = \($0.day.spokenLabel)" }.joined(separator: "\n"))
@@ -179,12 +179,6 @@ struct PlanDetector {
 
     // MARK: Both
 
-    private static func prompt(_ transcript: Transcript) -> String {
-        transcript.lines.enumerated().map { index, line in
-            "\(index + 1). \(line.speaker == .user ? "我" : "對方")：\(line.text)"
-        }.joined(separator: "\n")
-    }
-
     /// - Parameters:
     ///   - tokens: The longest useful answer. Now and then the model repeats itself without end, which
     ///     took minutes until its memory was full. It is then asked once more, less strictly.
@@ -195,13 +189,7 @@ struct PlanDetector {
             nonisolated(nonsending) (SystemLanguageModel, GenerationOptions) async throws ->
             Content
     ) async throws -> Content {
-        let model = SystemLanguageModel.default
-        if case .unavailable(let reason) = model.availability {
-            throw PlanDetectionError(reason)
-        }
-        guard model.supportsLocale(Locale(identifier: "zh_TW")) else {
-            throw PlanDetectionError.languageNotSupported
-        }
+        let model = try LocalModel.ready()
         for sampling in [GenerationOptions.SamplingMode.greedy, .random(top: 5, seed: 1)] {
             do {
                 let options = GenerationOptions(
@@ -266,30 +254,11 @@ private struct AnsweredPlan {
 }
 
 enum PlanDetectionError: LocalizedError {
-    case deviceNotEligible
-    case appleIntelligenceOff
-    case modelNotReady
-    case languageNotSupported
     case callTooLong
     case failed
 
-    init(_ reason: SystemLanguageModel.Availability.UnavailableReason) {
-        self =
-            switch reason {
-            case .deviceNotEligible: .deviceNotEligible
-            case .appleIntelligenceNotEnabled: .appleIntelligenceOff
-            case .modelNotReady: .modelNotReady
-            @unknown default: .failed
-            }
-    }
-
     var errorDescription: String? {
         switch self {
-        case .deviceNotEligible: "這台 Mac 不支援 Apple Intelligence，沒辦法找約定。"
-        case .appleIntelligenceOff:
-            "請先到「系統設定 → Apple Intelligence 與 Siri」打開 Apple Intelligence，再試一次。"
-        case .modelNotReady: "Apple 的本地模型還在準備中，可能正在下載。請過一會兒再試。"
-        case .languageNotSupported: "這台 Mac 的本地模型還不支援台灣國語。"
         case .callTooLong: "這通太長，本地模型一次讀不完，沒辦法找約定。"
         case .failed: "本地模型沒有回答，沒辦法找約定。請再試一次。"
         }

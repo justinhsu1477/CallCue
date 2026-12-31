@@ -16,5 +16,5 @@ swiftc -O -swift-version 6 -parse-as-library -module-name CallCueCore \
     -emit-library -static -emit-module -emit-module-path "$work/CallCueCore.swiftmodule" \
     -o "$work/libCallCueCore.a" "$root"/Packages/CallCueCore/Sources/CallCueCore/*.swift
 swiftc -O -swift-version 6 -parse-as-library -I "$work" -L "$work" -lCallCueCore \
-    -o "$work/score" "$root"/Apps/Mac/PlanDetection/*.swift "$here"/*.swift
+    -o "$work/score" "$root"/Apps/Mac/{LocalModel,PlanDetection}/*.swift "$here"/*.swift
 "$work/score" "$@"

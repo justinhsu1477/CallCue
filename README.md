@@ -23,8 +23,9 @@ Badminton · Wed 12/30 18:30
 ```
 
 4. Nothing reaches your calendar until you click "Add". Suggestions you haven't handled stay in a menu bar list until the date of the plan has passed.
+5. Click "Summary" after a call to see only the lines that matter, in the words that were said, as picked by the model on your Mac, which can miss some.
 
-Listening and plan detection both run on the Mac. Audio and the transcript are never saved. For now the transcript stays in memory until CallCue starts listening to the next call, if that is more than a minute later, or until you clear it or quit; discarding it once the plans have been extracted is not built yet.
+Listening, plan detection and the summary all run on the Mac. Audio, the transcript and the summary are never saved. The transcript stays in memory, so that you can ask for a summary later, until CallCue starts listening to the next call or you clear it or quit. A call that begins within a minute keeps the earlier words, because it may be the same call after an interruption.
 
 ## Rules for the first version
 
@@ -92,3 +93,4 @@ Everything except this README is written in Traditional Chinese.
 - [docs/engineering.md](docs/engineering.md): engineering rules for the Swift code, with sources
 - [docs/research/platform-limits.md](docs/research/platform-limits.md): platform limits, similar products, and what hasn't been tested yet
 - [experiments/plan-detection/](experiments/plan-detection/): scores plan detection on invented calls with the real on-device model
+- [experiments/key-lines/](experiments/key-lines/): scores the summary in the same way

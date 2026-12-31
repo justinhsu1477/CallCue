@@ -1,7 +1,7 @@
 import AppKit
 import CallCueCore
 
-/// Runs every sample conversation through the open app and prints the suggestions.
+/// Runs every sample conversation through the open app and prints the suggestions and the summary.
 ///
 /// It never listens, never adds an event and never touches the user's pending list. Everything it prints about a call was invented.
 struct SampleTest {
@@ -11,10 +11,15 @@ struct SampleTest {
     }
 
     @MainActor
-    func run(_ desk: SuggestionDesk) async {
+    func run(_ desk: SuggestionDesk, _ summaries: [SampleCall.ID: CallSummary]) async {
         for sample in SampleCall.all {
+            // At the same time, because the user can also press both buttons.
             desk.review(sample)
+            summaries[sample.id]?.start { [sample.transcript] }
             while case .finding = desk.reviews[sample.id] {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            while summaries[sample.id]?.isPicking == true {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             print("\n[\(sample.id)]")
@@ -25,8 +30,17 @@ struct SampleTest {
             case .failed(let message): print("failed: \(message)")
             case .finding, nil: break
             }
+            if let summary = summaries[sample.id] { show(summary) }
         }
         NSApp.terminate(nil)
+    }
+
+    @MainActor
+    private func show(_ summary: CallSummary) {
+        if let problem = summary.problem { print("summary: \(problem)") }
+        for line in summary.parts.flatMap(\.groups).joined() {
+            print("summary | \(line.speaker.label)：\(line.text)")
+        }
     }
 
     private func show(_ plan: Plan) {

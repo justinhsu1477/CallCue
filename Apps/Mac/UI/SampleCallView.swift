@@ -1,10 +1,11 @@
 import CallCueCore
 import SwiftUI
 
-/// Shows an invented conversation and what CallCue suggests once it "hangs up".
+/// Shows an invented conversation, what CallCue suggests once it "hangs up", and its summary.
 struct SampleCallView: View {
     let sample: SampleCall
     let desk: SuggestionDesk
+    let summary: CallSummary
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -16,8 +17,9 @@ struct SampleCallView: View {
                     conversation
                     if let review = desk.reviews[sample.id] {
                         hungUp
-                        ReviewView(review: review, desk: desk)
+                        ReviewView(review: review, desk: desk).id("review")
                     }
+                    summarized
                     Color.clear.frame(height: 1).id("end")
                 }
                 .frame(maxWidth: 560)
@@ -25,12 +27,20 @@ struct SampleCallView: View {
                 .frame(maxWidth: .infinity)
             }
             .onChange(of: isFinding) {
+                withAnimation { proxy.scrollTo("review", anchor: .bottom) }
+            }
+            .onChange(of: summary.isPicking) {
                 withAnimation { proxy.scrollTo("end", anchor: .bottom) }
             }
         }
         .navigationTitle(sample.name)
         .navigationSubtitle(sample.summary)
         .toolbar {
+            Button("摘要") {
+                summary.start { [sample.transcript] }
+            }
+            .disabled(summary.isPicking || !summary.parts.isEmpty)
+            .help("用 AI 挑出這段對話重要的句子")
             Button {
                 desk.review(sample)
             } label: {
@@ -55,6 +65,18 @@ struct SampleCallView: View {
                 Bubble(line: line)
             }
         }
+    }
+
+    @ViewBuilder private var summarized: some View {
+        if !summary.parts.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("摘要").font(.title3.bold())
+                SummaryNote(summary: summary)
+                PickedLines(summary: summary)
+            }
+        }
+        if summary.isPicking { SummaryProgress() }
+        if let problem = summary.problem { SummaryProblem(problem: problem) }
     }
 
     private var hungUp: some View {

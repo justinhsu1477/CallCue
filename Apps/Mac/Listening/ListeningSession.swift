@@ -58,6 +58,9 @@ final class ListeningSession {
     private(set) var recognition: Recognition = .preparing
     /// LINE's processes that play sound CallCue does not listen to.
     private(set) var unheardPlayers: [String] = []
+    /// Called when listening starts again and when the words are deleted. What was made from the
+    /// words does not fit them any more then.
+    @ObservationIgnored var onWordsOutdated: () -> Void = {}
 
     private let processes: SourceProcesses
     private let logger = Logger(subsystem: "CallCue", category: "listening")
@@ -65,6 +68,8 @@ final class ListeningSession {
     private var work: Task<Void, Never>?
     /// Recognition outlives listening by a moment. Words from any other run are dropped.
     private var currentRun = 0
+    /// Runs that may still deliver words, also after listening stopped.
+    private var unfinishedRuns = 0
     /// Counts how often the text was cleared, so that words from before can be told apart.
     private var clears = 0
     private var clearedAt = -Double.infinity
@@ -76,6 +81,7 @@ final class ListeningSession {
     /// - Parameter inSameCall: Keeps the words from before, however long ago listening stopped.
     func start(inSameCall: Bool = false) {
         guard !isListening else { return }
+        onWordsOutdated()
         isListening = true
         currentRun += 1
         let run = currentRun
@@ -89,8 +95,12 @@ final class ListeningSession {
         if hearsUser { channels[.user] = Channel() }
         logger.notice(
             "Listening started, run \(run), parts of text: \(self.transcript.parts.count)")
+        unfinishedRuns += 1
         work = Task {
-            defer { summary.write(to: logger, run: run) }
+            defer {
+                summary.write(to: logger, run: run)
+                unfinishedRuns -= 1
+            }
             guard let speech = await prepareRecognition(in: run) else { return }
             // The two sides are independent: one failing must not silence the other.
             async let other: Void = listen(
@@ -134,6 +144,7 @@ final class ListeningSession {
     }
 
     func clearTranscript() {
+        onWordsOutdated()
         if !isListening {
             // The last words may still be on their way. Drop them too.
             currentRun += 1
@@ -149,6 +160,16 @@ final class ListeningSession {
     /// Waits for the last words after listening stops.
     func waitUntilFinished() async {
         await work?.value
+    }
+
+    /// The parts of the call with the words that arrive just after listening stops. An open
+    /// permission prompt can hold the run up, so this does not wait for long.
+    func finishedParts() async -> [Transcript] {
+        let end = HostClock.now + 10
+        while unfinishedRuns > 0, HostClock.now < end, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return transcript.parts.map(\.transcript)
     }
 
     private func isActive(_ run: Int) -> Bool { isListening && run == currentRun }
