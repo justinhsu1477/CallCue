@@ -66,6 +66,12 @@ for name in $failed; do
     print "\n--- $name (full log: $logs/$name.log)"
     grep -E '(error|warning): |✘|license|only:|calendar belongs|\.swift:[0-9]+:.*import ' "$logs/$name.log" | head -40 ||
         tail -40 "$logs/$name.log"
+    # On GitHub the log file is gone with the machine, so the run's log needs all of it.
+    if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+        print "::group::Full log of $name"
+        cat "$logs/$name.log"
+        print "::endgroup::"
+    fi
 done
 if (( $#failed )); then
     print "\nNot done yet: fix the failures above and run scripts/check.sh again."

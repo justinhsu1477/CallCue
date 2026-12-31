@@ -14,7 +14,8 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 2. 做最小的修改。
 3. 跑 `./scripts/check.sh`，全部通過才算完成。
 4. 打包並打開 App，跑過改到的流程。
-5. 用白話繁體中文回報：改了什麼、測了什麼、什麼還沒測。
+5. 開了 pull request 的話，等 GitHub 上的檢查變綠燈才算完成。紅燈就看那次執行的 log，修好再 push。
+6. 用白話繁體中文回報：改了什麼、測了什麼、什麼還沒測。
 
 ## 開發
 
@@ -52,5 +53,6 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 
 ## Git
 
+- 每份 clone 開啟一次 push 前檢查：`git config core.hooksPath scripts/hooks`，它的 worktree 會共用。新 commit 有私人 email 或個人資料夾路徑時，會在上傳前擋下。被擋下就照訊息改 commit，不要用 `--no-verify` 跳過。
 - Repo 是 `justinhsu1477/CallCue`（公開），commit 的內容任何人都看得到。push 前確認 `git config user.email` 是 `189204932+justinhsu1477@users.noreply.github.com`，且 `gh auth status` 的使用中帳號是 `justinhsu1477`。
 - CallCue 是獨立專案，程式碼、資料和模型都在這裡從頭寫起，或取自公開來源並註明出處。文件、commit 和 PR 只談 CallCue 本身和公開資料。

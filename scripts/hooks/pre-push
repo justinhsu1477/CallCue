@@ -1,0 +1,11 @@
+#!/bin/bash
+# Stops a push that would publish a private address or a home folder path.
+# Turn on once per clone: git config core.hooksPath scripts/hooks
+set -euo pipefail
+status=0
+while read -r _ local_sha _ _; do
+    [[ "$local_sha" =~ ^0+$ ]] && continue # Deleting a branch uploads nothing.
+    # Only what the remote does not have yet.
+    "${0%/*}/../check-private-info.sh" "$local_sha" --not --remotes="$1" </dev/null || status=1
+done
+exit $status
