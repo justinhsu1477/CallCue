@@ -85,6 +85,14 @@
 - 日期測試固定「今天」和時區，結果不能隨執行日期改變。
 - 收音無法只靠單元測試：先用合成語音跑通整條路，再打真實電話驗收。
 
+## GitHub 上的檢查
+
+設定在 `.github/workflows/ci.yml`。
+
+- **紅燈但一個步驟都沒跑，是排不到機器，不是程式有錯。** 等 15 分鐘後會出現「The job was not acquired by Runner of type hosted」（實測）。用 `gh run rerun <run id>` 重跑，不要換成要付費的 `xcode-27-xlarge`。（[已知問題](https://github.com/actions/runner-images/issues/15616)）
+- **Xcode 版本要指定。** 機器預設是 27.1，所以用 `DEVELOPER_DIR` 選 27.3。
+- **最低系統版本先維持 27.0。** 機器是 macOS 27.0.1，設得比它高時，[測試會載入失敗](https://github.com/actions/runner-images/issues/15597)。
+
 ## 完成前
 
 1. 跑 `scripts/check.sh`：建置沒有警告、已有的測試沒壞、格式正確、`CallCueCore` 沒有引入不該用的框架。
