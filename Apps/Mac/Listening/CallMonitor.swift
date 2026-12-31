@@ -8,7 +8,13 @@ import Observation
 @Observable
 final class CallMonitor {
     let session: ListeningSession
-    private(set) var phase: CallTracker.Phase = .idle
+    private(set) var phase: CallTracker.Phase = .idle {
+        didSet { if phase != .listening { isAskingToDecline = false } }
+    }
+    /// Set while the user is asked whether to delete the words of this call.
+    private(set) var isAskingToDecline = false
+    /// Whether the user stopped listening to the current call and kept its words.
+    var isStopped: Bool { phase == .skipped && stoppedCurrentCall }
     /// Why calls cannot be detected right now.
     private(set) var problem: String?
     /// Why listening ended without the user or a hang-up. Stays until the next call.
@@ -22,6 +28,8 @@ final class CallMonitor {
     private var tracker = CallTracker()
     /// Set while the user is listening by hand, so call detection does not start or restart it.
     private var isManual = false
+    /// Stays set after that call, until the next one is detected.
+    private var stoppedCurrentCall = false
 
     init(source: CallSource) {
         processes = SourceProcesses(source: source)
@@ -75,7 +83,23 @@ final class CallMonitor {
         }
     }
 
+    /// Declines the call at once, or asks first when that would delete words from it.
+    func declineCurrentCall() {
+        if phase == .listening, !session.transcript.isEmpty {
+            isAskingToDecline = true
+        } else {
+            skipCurrentCall()
+        }
+    }
+
+    func keepListening() {
+        isAskingToDecline = false
+    }
+
+    /// Deletes the words of the call and keeps CallCue out of the rest of it.
     func skipCurrentCall() {
+        // The call may have ended just before the click. Its words stay then.
+        guard phase != .idle, phase != .skipped else { return }
         logger.notice("Call declined by the user")
         tracker.skipCurrentCall()
         phase = tracker.phase
@@ -86,18 +110,21 @@ final class CallMonitor {
         logger.notice("Started by the user")
         isManual = true
         stopReason = nil
+        let inSameCall = isStopped
         // Otherwise a countdown with failing checks would start over and miss the end of the call.
         tracker.skipCurrentCall()
         phase = tracker.phase
-        session.start()
+        session.start(inSameCall: inSameCall)
     }
 
-    func stopManually() {
+    /// Stops listening to the current call and keeps its words, however listening began.
+    func stopListening() {
         // A call may have begun since the last check. It has to be seen before manual mode ends.
         checkForCall()
         tracker.skipAfterManualStop()
         phase = tracker.phase
         isManual = false
+        stoppedCurrentCall = true
         session.stop(because: .stoppedByUser)
     }
 
@@ -105,6 +132,7 @@ final class CallMonitor {
         switch event {
         case .callDetected:
             logger.notice("Call detected")
+            stoppedCurrentCall = false
             stopReason = nil
         case .listeningStarted:
             session.start()

@@ -9,7 +9,7 @@ A personal tool, not for sale. "CallCue" is a working name.
 ## How it will work
 
 1. You put on a headset and call a friend using LINE for Mac.
-2. CallCue detects the call and starts listening after a 3-second countdown. Click "Not this call" to keep it out.
+2. CallCue detects the call and starts listening after a 3-second countdown. Click "Not this call" to keep it out. Once it is listening, "Stop" keeps the words, and "Not this call" asks before it deletes them. Closing the window does not stop CallCue: it stays in the menu bar until you quit it.
 3. After you hang up, it lists the plans you made. CallCue's interface is in Traditional Chinese; this is a translation:
 
 ```

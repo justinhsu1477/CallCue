@@ -48,7 +48,7 @@ App ──> PlanDetection、Calendar ─────────> CallCueCore
 
 `Listening`、`Suggestions`、`PlanDetection` 和 `Calendar` 彼此不互相用。`Suggestions` 需要的找約定和寫行事曆，由 `App` 傳進去。
 
-`Listening` 裡有兩個主角：`CallMonitor` 決定什麼時候聽，`ListeningSession` 負責聽並保管這次的逐字稿。
+`Listening` 裡有兩個主角：`CallMonitor` 決定什麼時候聽，`ListeningSession` 負責聽並保管這次的逐字稿。它們屬於 App，不屬於視窗，所以關掉視窗後照常運作。
 
 ## 新程式放哪裡
 

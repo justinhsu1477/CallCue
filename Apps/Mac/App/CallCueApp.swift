@@ -44,9 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let isTest = selfTest != nil || sampleTest != nil
         let store = SuggestionStore(folder: isTest ? nil : SuggestionStore.userFolder)
         guard store.claim() else {
-            NSRunningApplication.runningApplications(
-                withBundleIdentifier: Bundle.main.bundleIdentifier ?? ""
-            ).first { $0 != .current }?.activate()
+            Self.reopenRunningCopy()
             exit(0)
         }
         let calendar = CalendarWriter()
@@ -54,6 +52,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             findPlans: PlanDetector().plans(in:on:),
             calendar: .init(request: calendar.requestAccess, add: calendar.add), store: store)
         super.init()
+    }
+
+    /// Brings the running copy to the front, also when its window is closed. Activating it alone would
+    /// not open the window.
+    private static func reopenRunningCopy() {
+        let running = NSRunningApplication.runningApplications(
+            withBundleIdentifier: Bundle.main.bundleIdentifier ?? ""
+        ).first { $0 != .current }
+        guard let url = running?.bundleURL else { return }
+        let isDone = DispatchSemaphore(value: 0)
+        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, _ in
+            isDone.signal()
+        }
+        _ = isDone.wait(timeout: .now() + 5)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -69,5 +81,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }

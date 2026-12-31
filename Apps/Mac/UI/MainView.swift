@@ -42,6 +42,9 @@ struct MainView: View {
                     SampleCallView(sample: sample, desk: desk).id(sample.id)
                 }
             }
+            // Without these limits the split view measures wrapped text in a very narrow column and
+            // grows past the window, which cuts off the buttons at the top.
+            .frame(minWidth: 460, minHeight: 0, maxHeight: .infinity, alignment: .top)
         }
         .frame(minWidth: 720, minHeight: 480)
     }
