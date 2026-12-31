@@ -18,6 +18,8 @@ public struct KeyLines: Sendable {
     public let transcript: Transcript
     /// Positions of the lines to show so far, in call order.
     public private(set) var shown: [Int] = []
+    /// Whether any line is shown because of a pick. Otherwise the model could not read what is shown.
+    public private(set) var hasPicks = false
     private let windows: [Window]
     /// The picks of each window asked so far. Nil when the model could not read it.
     private var answers: [Set<Int>?] = []
@@ -41,7 +43,7 @@ public struct KeyLines: Sendable {
     /// Takes the answer for `nextWindow`. Lines already shown stay, and the new ones join them.
     ///
     /// - Parameter picks: Positions of the picked lines, or nil when the model could not read the
-    ///   window. Then all its lines but the greetings are shown, because nobody knows what they hold.
+    ///   window. Then all its lines that say something are shown, because nobody knows what they hold.
     public mutating func add(_ picks: [Int]?) {
         guard let window = nextWindow else { return }
         answers.append(picks.map { Set($0.filter(window.lines.contains)) })
@@ -61,8 +63,18 @@ public struct KeyLines: Sendable {
                 readable.formUnion(window.lines)
             }
         }
-        shown = picked.union(replies).union(unread.subtracting(readable))
-            .filter { !lines[$0].saysNothing }.sorted()
+        var found = picked.union(replies).union(unread.subtracting(readable))
+            .filter { !lines[$0].saysNothing }
+        for position in 1..<lines.count where found.contains(position - 1) {
+            let (last, line) = (lines[position - 1], lines[position])
+            // Who answers "嗯" can go on with "沒辦法耶". Without that, a refusal would look like a yes.
+            let goesOn = last.saysNothing && line.speaker == last.speaker
+            if goesOn || line.isBareAnswer(to: last) { found.insert(position) }
+        }
+        shown = found.filter {
+            !lines[$0].saysNothing || lines[$0].isBareAnswer(to: lines[$0 - 1])
+        }.sorted()
+        hasPicks = !picked.union(replies).isDisjoint(with: shown)
     }
 
     /// The lines to show so far. Neighbours share a group, and between two groups something was left
@@ -107,11 +119,22 @@ extension Transcript.Line {
         return true
     }
 
+    /// Speech recognition writes question marks. The measured calls had none.
+    private var isQuestion: Bool {
+        (Self.askWords + ["？", "?"]).contains(where: text.contains)
+    }
+
     /// Whether the line has to be shown with the picked line before it: the other person answers a
     /// question, or refuses or changes something. Without it, a refused offer would look agreed.
     fileprivate func isReply(to line: Self) -> Bool {
         speaker != line.speaker
-            && (Self.askWords.contains(where: line.text.contains)
+            && (line.isQuestion
                 || (Self.refuseWords + Self.changeWords).contains(where: text.contains))
+    }
+
+    /// Whether the line says nothing by itself but answers the other person, as "好" does after
+    /// "那禮拜五好不好？". Without it nobody sees that the question was accepted.
+    fileprivate func isBareAnswer(to line: Self) -> Bool {
+        saysNothing && speaker != line.speaker && line.isQuestion
     }
 }
