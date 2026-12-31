@@ -7,7 +7,9 @@ struct CapturedAudio: @unchecked Sendable {
     // never touches it again after yielding it to the stream.
     let buffer: AVAudioPCMBuffer
     /// When the first sample was captured, on `HostClock`.
-    let start: Double
+    var start: Double
+    /// The same, judged only by when it arrived here.
+    let arrival: Double
 
     /// Copies samples that are only valid during the callback.
     /// - Parameter hostTime: When the first sample was captured, or nil if the device did not say.
@@ -27,9 +29,8 @@ struct CapturedAudio: @unchecked Sendable {
                 from: inputData, byteCount: Int(min(input.mDataByteSize, output.mDataByteSize)))
         }
         buffer = copy
-        start =
-            hostTime.map(AVAudioTime.seconds(forHostTime:))
-            ?? HostClock.now - Double(copy.frameLength) / format.sampleRate
+        arrival = HostClock.now - Double(copy.frameLength) / format.sampleRate
+        start = hostTime.map(AVAudioTime.seconds(forHostTime:)) ?? arrival
     }
 
     var samples: Int { Int(buffer.frameLength) }
@@ -93,11 +94,6 @@ struct CapturedAudio: @unchecked Sendable {
 enum HostClock {
     /// Seconds since an arbitrary moment.
     static var now: Double { AVAudioTime.seconds(forHostTime: mach_absolute_time()) }
-
-    /// - Returns: Nil for a time stamp that cannot be right, because sound arrives within moments.
-    static func plausible(_ hostTime: UInt64) -> UInt64? {
-        abs(AVAudioTime.seconds(forHostTime: hostTime) - now) < 5 ? hostTime : nil
-    }
 }
 
 /// Passes sound from a capture callback to `audio` and remembers when it last did.

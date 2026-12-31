@@ -118,7 +118,7 @@ final class ProcessTapCapture: Capture {
             var list = AudioBufferList(mNumberBuffers: 1, mBuffers: tapped)
             let time = inputTime.pointee
             let hostTime =
-                time.mFlags.contains(.hostTimeValid) ? HostClock.plausible(time.mHostTime) : nil
+                time.mFlags.contains(.hostTimeValid) ? time.mHostTime : nil
             if let chunk = CapturedAudio(copying: &list, format: format, hostTime: hostTime) {
                 sink.yield(chunk)
             }

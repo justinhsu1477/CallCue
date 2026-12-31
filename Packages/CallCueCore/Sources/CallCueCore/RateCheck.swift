@@ -13,8 +13,11 @@ public struct RateCheck: Sendable {
     /// The rate sound arrives at. Nil until enough sound has arrived to tell.
     public private(set) var real: Double?
 
-    /// Rates that were given up for another one before, wrongly if they turn out to be real again.
+    /// Whether `real` was only assumed, because the time stamps did not allow an answer.
+    private var isGuess = false
+    /// Every rate that was given up for another one before, once for each time.
     private let doubted: [Double]
+    private let expected: Double?
 
     private static let common: [Double] = [
         8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 88200, 96000, 176400, 192000,
@@ -40,11 +43,15 @@ public struct RateCheck: Sendable {
     private var lastLook = -Double.infinity
     private var lastAverage = 0.0
 
-    /// - Parameter doubted: If the first answer is one of these, it stays for good, so that a false
-    ///   alarm cannot interrupt the sound again and again.
-    public init(stated: Double, doubted: [Double] = []) {
+    /// - Parameters:
+    ///   - doubted: Every rate given up before. A rate that is measured again after it was given up
+    ///     twice stays for good, so that false alarms cannot interrupt the sound again and again.
+    ///     Once is not enough, because a rate can really change and change back.
+    ///   - expected: The rate to assume when none can be measured, if not the stated one.
+    public init(stated: Double, doubted: [Double] = [], expected: Double? = nil) {
         self.stated = stated
         self.doubted = doubted
+        self.expected = expected
     }
 
     /// - Parameters:
@@ -65,13 +72,15 @@ public struct RateCheck: Sendable {
         judge()
     }
 
-    /// Takes the stated rate when the time stamps did not allow an answer.
+    /// Assumes a rate when the time stamps did not allow an answer.
     public mutating func stopWaiting() {
-        real = real ?? stated
+        guard real == nil else { return }
+        real = expected ?? stated
+        isGuess = true
     }
 
     private mutating func judge() {
-        if let real, doubted.contains(real) { return }
+        if !isGuess, doubted.count(where: { $0 == real }) >= 2 { return }
         guard let first = chunks.first, let last = chunks.last else { return }
         let elapsed = last.start - first.start
         guard elapsed >= (real == nil ? shortest : longest) else { return }
@@ -80,8 +89,12 @@ public struct RateCheck: Sendable {
         lastAverage = average
         guard let typical = typicalRate() else { return }
         let assumed = real ?? stated
-        if Self.difference(average, assumed) < tolerance {
+        // A higher rate with sound missing can look like the stated one, so a first answer needs both.
+        if Self.difference(average, assumed) < tolerance,
+            real != nil || Self.difference(typical, assumed) < tolerance * 2
+        {
             real = assumed
+            isGuess = false
             return
         }
         if real == nil, Self.difference(typical, stated) < tolerance {

@@ -77,7 +77,7 @@ final class MicrophoneCapture: Capture {
             let chunk = buffer.withUnsafeAudioBufferList {
                 CapturedAudio(
                     copying: $0, format: buffer.format,
-                    hostTime: time.isHostTimeValid ? HostClock.plausible(time.hostTime) : nil)
+                    hostTime: time.isHostTimeValid ? time.hostTime : nil)
             }
             if let chunk { sink.yield(chunk) }
         }
