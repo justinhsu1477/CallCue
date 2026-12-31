@@ -9,7 +9,9 @@ enum CallSource: Equatable {
     /// Any process, for trying the pipeline with synthetic speech.
     case process(pid_t)
 
-    private static let lineBundlePrefix = "jp.naver.line.mac"
+    fileprivate static let lineBundlePrefix = "jp.naver.line.mac"
+    /// LINE's helper processes, such as `LINE.MediaService`. They are not listened to.
+    fileprivate static let lineServicePrefix = "LINE."
 
     fileprivate func matches(_ process: AudioObjectID) throws -> Bool {
         switch self {
@@ -27,6 +29,8 @@ enum CallSource: Equatable {
 final class SourceProcesses {
     let source: CallSource
     private var known: Set<AudioObjectID> = []
+    /// What each of LINE's processes does with sound, by bundle ID, also those not listened to.
+    private(set) var lineStates: [String: CallActivity] = [:]
 
     init(source: CallSource) {
         self.source = source
@@ -54,16 +58,39 @@ final class SourceProcesses {
     func activity() throws -> CallActivity {
         try current().reduce(into: CallActivity.none) { activity, process in
             do {
-                let input = try process.read(
-                    kAudioProcessPropertyIsRunningInput, initial: UInt32(0))
-                let output = try process.read(
-                    kAudioProcessPropertyIsRunningOutput, initial: UInt32(0))
-                activity.usesMicrophone = activity.usesMicrophone || input == 1
-                activity.playsAudio = activity.playsAudio || output == 1
+                let state = try Self.activity(of: process)
+                activity.usesMicrophone = activity.usesMicrophone || state.usesMicrophone
+                activity.playsAudio = activity.playsAudio || state.playsAudio
             } catch {
                 if try Self.isRunning(process) { throw error }
             }
         }
+    }
+
+    /// For the log and for hints only, so whatever cannot be read is left out.
+    func readLineStates() {
+        guard source == .line, let running = try? Self.allRunning() else { return }
+        lineStates = running.reduce(into: [:]) { states, process in
+            guard
+                let name = try? process.readString(kAudioProcessPropertyBundleID),
+                name.hasPrefix(CallSource.lineBundlePrefix)
+                    || name.hasPrefix(CallSource.lineServicePrefix),
+                let activity = try? Self.activity(of: process)
+            else { return }
+            states[name] = activity
+        }
+    }
+
+    /// LINE's processes that play sound CallCue does not listen to.
+    var unheardPlayers: [String] {
+        lineStates.filter { !$0.key.hasPrefix(CallSource.lineBundlePrefix) && $0.value.playsAudio }
+            .keys.sorted()
+    }
+
+    private static func activity(of process: AudioObjectID) throws -> CallActivity {
+        let input = try process.read(kAudioProcessPropertyIsRunningInput, initial: UInt32(0))
+        let output = try process.read(kAudioProcessPropertyIsRunningOutput, initial: UInt32(0))
+        return CallActivity(usesMicrophone: input == 1, playsAudio: output == 1)
     }
 
     private static func allRunning() throws -> [AudioObjectID] {

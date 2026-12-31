@@ -62,21 +62,54 @@ extension ListeningSession {
     /// What the user should know about a side that is not being heard.
     fileprivate func message(about speaker: Speaker) -> String? {
         guard let channel = channels[speaker] else { return nil }
-        // After the call it no longer matters that a side was lost.
-        if isListening, let problem = channel.problem {
+        switch channel.hearing {
+        case .opening, .heard: return nil
+        case .lost(let problem):
+            // After the call it no longer matters that a side was lost.
+            guard isListening else { return nil }
             return "\(speaker.label)的聲音停了。\(problem)\nCallCue 會自動重試，接上後繼續聽。"
+        case .wordless:
+            return "有收到\(speaker.label)的聲音，但一直聽不出文字。可能是雜音太大、聲音太小或變調。請檢查耳機，或把耳機重新接上。"
+        case .silent: break
         }
-        guard channel.watch.looksDead else { return nil }
         if channel.wasHeardBefore {
             return isListening ? "重新接上後，\(speaker.label)那邊一直沒有聲音。請檢查耳機。" : nil
         }
         return switch speaker {
         case .other:
-            // The other person may simply be quiet. A missing permission looks exactly the same.
-            "還沒聽到對方的聲音。如果對方已經在講話，請檢查「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」是否允許 CallCue。"
+            // Silence looks the same whatever the reason is.
+            """
+            還沒聽到對方的聲音。對方可能還沒講話，或關了麥克風。
+            如果你聽得到對方講話，可能是沒有錄音權限（到「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」允許 CallCue），\
+            或 LINE 用了 CallCue 沒在聽的程式播放。\(unheardPlayersNote)
+            """
         case .user:
             "你那邊一直沒有聲音。請檢查耳機麥克風是否靜音。"
         }
+    }
+}
+
+extension ListeningSession {
+    private var unheardPlayersNote: String {
+        guard !unheardPlayers.isEmpty else { return "" }
+        let names = unheardPlayers.joined(separator: "、")
+        return "\n現在 LINE 的 \(names) 正在使用聲音輸出，但 CallCue 沒有在聽它。它不一定跟通話有關。"
+    }
+
+    /// Which sides are not followed right now, for the headline. Nil when all is well.
+    fileprivate var troubleSummary: String? {
+        let sides = [Speaker.other, .user].filter { channels[$0] != nil }
+        let unheard = sides.filter {
+            switch channels[$0]?.hearing {
+            case .opening, .lost, .silent: true
+            default: false
+            }
+        }
+        let wordless = sides.filter { channels[$0]?.hearing == .wordless }
+        let parts = [("聽不到", unheard), ("聽不懂", wordless)].compactMap { problem, sides in
+            sides.isEmpty ? nil : problem + sides.map(\.label).joined(separator: "和")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "，也")
     }
 }
 
@@ -87,7 +120,12 @@ extension CallMonitor {
         if session.isListening {
             return switch session.recognition {
             case .preparing: ("正在準備語音辨識，還沒開始聽", "hourglass")
-            case .ready: ("正在聽", "waveform")
+            case .ready:
+                if let trouble = session.troubleSummary {
+                    ("正在聽，但\(trouble)", "waveform.badge.exclamationmark")
+                } else {
+                    ("正在聽", "waveform")
+                }
             case .retrying, .unavailable: ("語音辨識不能用，沒有在聽", "waveform.slash")
             }
         }
@@ -118,6 +156,7 @@ struct CallView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            DeviceNames(devices: monitor.devices)
             if !monitor.session.channels.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ChannelRow(speaker: .other, channel: monitor.session.channels[.other])
@@ -147,6 +186,25 @@ struct CallView: View {
     }
 }
 
+private struct DeviceNames: View {
+    let devices: AudioDevices
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label("麥克風：\(devices.microphone ?? "沒有")", systemImage: "mic")
+            Label("聲音輸出：\(devices.output ?? "沒有")", systemImage: "speaker.wave.2")
+            if devices.outputIsBuiltInSpeaker {
+                Label(
+                    "聲音會從電腦的喇叭放出來，麥克風也會收到對方的聲音。請改用耳機。",
+                    systemImage: "exclamationmark.triangle"
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.callout)
+    }
+}
+
 private struct ChannelRow: View {
     let speaker: Speaker
     let channel: ListeningSession.Channel?
@@ -161,18 +219,18 @@ private struct ChannelRow: View {
 }
 
 private struct TranscriptView: View {
-    let transcript: Transcript
+    let transcript: CallTranscript
+
+    private var parts: [CallTranscript.Part] {
+        transcript.parts.filter { !$0.transcript.isEmpty }
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(transcript.lines.enumerated()), id: \.offset) { _, line in
-                    row(line.speaker, line.text)
-                }
-                ForEach(Speaker.allCases, id: \.self) { speaker in
-                    if let text = transcript.inProgress[speaker] {
-                        row(speaker, text).foregroundStyle(.secondary)
-                    }
+                ForEach(parts) { part in
+                    if part.id != parts.first?.id { divider }
+                    lines(of: part.transcript)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,6 +239,27 @@ private struct TranscriptView: View {
         .overlay {
             if transcript.isEmpty {
                 Text("還沒有文字").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var divider: some View {
+        HStack {
+            VStack { Divider() }
+            Text("中間斷過").font(.caption).foregroundStyle(.secondary)
+            VStack { Divider() }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func lines(of transcript: Transcript) -> some View {
+        ForEach(Array(transcript.lines.enumerated()), id: \.offset) { _, line in
+            row(line.speaker, line.text)
+        }
+        ForEach(Speaker.allCases, id: \.self) { speaker in
+            if let text = transcript.inProgress[speaker] {
+                row(speaker, text).foregroundStyle(.secondary)
             }
         }
     }

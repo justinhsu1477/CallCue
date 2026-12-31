@@ -23,6 +23,15 @@ enum SpeechPipeline {
         let isFinal: Bool
     }
 
+    /// What is known about one chunk of sound as it arrives.
+    struct Sound: Sendable {
+        let peak: Float
+        let seconds: Double
+        /// The rate it really arrived at, or nil while that is still being measured.
+        let rate: Double?
+        let channels: Int
+    }
+
     /// What recognition needs, checked before any sound is captured.
     struct Setup: Sendable {
         fileprivate let locale: Locale
@@ -55,11 +64,12 @@ enum SpeechPipeline {
         return Setup(locale: locale, format: format)
     }
 
-    /// Runs until `audio` ends and its last words are recognized.
+    /// Runs until `audio` ends and its last words are recognized, or until the sample rate changes.
+    /// The capture then has to be opened again.
     /// - Parameter origin: When listening started, on `HostClock`.
     static func run(
         _ setup: Setup, audio: AsyncStream<CapturedAudio>, origin: Double,
-        onLevel: @escaping @Sendable (_ peak: Float, _ seconds: Double) async -> Void,
+        onSound: @escaping @Sendable (Sound) async -> Void,
         onUpdate: @escaping @Sendable (Update) async -> Void
     ) async throws {
         let transcriber = Setup.transcriber(for: setup.locale)
@@ -74,27 +84,28 @@ enum SpeechPipeline {
             }
             group.addTask {
                 defer { inputBuilder.finish() }
-                var converter: SpeechFormatConverter?
-                var timeline = SoundTimeline()
-                var start: Double?
+                var feeder = Feeder(setup: setup, origin: origin, inputs: inputBuilder)
+                var check: RateCheck?
+                // The first second waits until the rate is known, so none of it is lost or garbled.
+                var waiting: [CapturedAudio] = []
                 for await chunk in audio {
-                    await onLevel(chunk.peak, chunk.seconds)
-                    if converter?.source != chunk.buffer.format {
-                        converter = try SpeechFormatConverter(
-                            from: chunk.buffer.format, to: setup.format)
-                    }
-                    let time = max(0, chunk.start - origin)
-                    start = timeline.add(start: time, seconds: chunk.seconds) ?? start
-                    if let buffer = try converter?.convert(chunk.buffer) {
-                        inputBuilder.yield(
-                            AnalyzerInput(
-                                buffer: buffer,
-                                bufferStartTime: start.map {
-                                    CMTime(seconds: $0, preferredTimescale: 48000)
-                                }))
-                        start = nil
-                    }
+                    let stated = chunk.buffer.format.sampleRate
+                    var updated = check ?? RateCheck(stated: stated)
+                    updated.add(samples: chunk.samples, start: chunk.start)
+                    let changed = check?.real != nil && check?.real != updated.real
+                    check = updated
+                    await onSound(
+                        Sound(
+                            peak: chunk.peak,
+                            seconds: Double(chunk.samples) / (updated.real ?? stated),
+                            rate: updated.real, channels: Int(chunk.buffer.format.channelCount)))
+                    if changed { return }
+                    waiting.append(chunk)
+                    guard let rate = updated.real else { continue }
+                    for sound in waiting { try feeder.feed(sound, at: rate) }
+                    waiting = []
                 }
+                for sound in waiting { try feeder.feed(sound, at: sound.buffer.format.sampleRate) }
             }
             group.addTask {
                 // Finishing is what makes the results end and delivers the last words.
@@ -134,6 +145,40 @@ enum SpeechPipeline {
         let parts = PauseSplit(words).parts
         guard !parts.isEmpty else { return [Update(start: end, text: text, isFinal: true)] }
         return parts.map { Update(start: $0.start, text: $0.text, isFinal: true) }
+    }
+}
+
+/// Hands captured sound to speech recognition, with the time it was spoken.
+private struct Feeder {
+    let setup: SpeechPipeline.Setup
+    let origin: Double
+    let inputs: AsyncStream<AnalyzerInput>.Continuation
+    private var converter: SpeechFormatConverter?
+    private var timeline = SoundTimeline()
+    private var start: Double?
+
+    init(
+        setup: SpeechPipeline.Setup, origin: Double,
+        inputs: AsyncStream<AnalyzerInput>.Continuation
+    ) {
+        self.setup = setup
+        self.origin = origin
+        self.inputs = inputs
+    }
+
+    mutating func feed(_ chunk: CapturedAudio, at rate: Double) throws {
+        guard let mono = chunk.mono(at: rate) else { throw SpeechError.formatUnavailable }
+        if converter?.source != mono.format {
+            converter = try SpeechFormatConverter(from: mono.format, to: setup.format)
+        }
+        let time = max(0, chunk.start - origin)
+        start = timeline.add(start: time, seconds: Double(chunk.samples) / rate) ?? start
+        guard let buffer = try converter?.convert(mono) else { return }
+        inputs.yield(
+            AnalyzerInput(
+                buffer: buffer,
+                bufferStartTime: start.map { CMTime(seconds: $0, preferredTimescale: 48000) }))
+        start = nil
     }
 }
 

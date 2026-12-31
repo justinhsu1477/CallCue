@@ -18,9 +18,10 @@ extension AudioObjectID {
 
     /// Reads a fixed-size property such as a number or an audio format.
     func read<Value: BitwiseCopyable>(
-        _ selector: AudioObjectPropertySelector, initial: Value
+        _ selector: AudioObjectPropertySelector,
+        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, initial: Value
     ) throws -> Value {
-        var address = Self.address(selector)
+        var address = Self.address(selector, scope: scope)
         var value = initial
         var size = UInt32(MemoryLayout<Value>.size)
         try check(
@@ -38,8 +39,11 @@ extension AudioObjectID {
         return value?.takeRetainedValue() as String? ?? ""
     }
 
-    func readObjects(_ selector: AudioObjectPropertySelector) throws -> [AudioObjectID] {
-        var address = Self.address(selector)
+    func readObjects(
+        _ selector: AudioObjectPropertySelector,
+        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) throws -> [AudioObjectID] {
+        var address = Self.address(selector, scope: scope)
         var size: UInt32 = 0
         try check(AudioObjectGetPropertyDataSize(self, &address, 0, nil, &size), "讀取音訊清單")
         var objects = [AudioObjectID](
@@ -50,11 +54,12 @@ extension AudioObjectID {
     }
 
     private static func address(
-        _ selector: AudioObjectPropertySelector
+        _ selector: AudioObjectPropertySelector,
+        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
     ) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(
             mSelector: selector,
-            mScope: kAudioObjectPropertyScopeGlobal,
+            mScope: scope,
             mElement: kAudioObjectPropertyElementMain)
     }
 }

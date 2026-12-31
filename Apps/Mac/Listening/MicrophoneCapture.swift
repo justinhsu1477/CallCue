@@ -17,15 +17,19 @@ enum MicrophoneError: LocalizedError {
 final class MicrophoneCapture: Capture {
     let sink = AudioSink()
 
-    private let deviceUID: String
+    let statedRate: Double
+    private let device: AudioObjectID
     private let engine = AVAudioEngine()
     private var isTapInstalled = false
 
     init() throws {
         // Without a real microphone the engine raises an exception instead of throwing.
-        guard let uid = try Self.connectedMicrophone() else { throw MicrophoneError.notConnected }
-        deviceUID = uid
+        guard let microphone = try Self.connectedMicrophone() else {
+            throw MicrophoneError.notConnected
+        }
+        device = microphone
         let format = engine.inputNode.inputFormat(forBus: 0)
+        statedRate = format.sampleRate
         guard format.sampleRate > 0, format.channelCount > 0 else {
             throw MicrophoneError.notConnected
         }
@@ -46,16 +50,16 @@ final class MicrophoneCapture: Capture {
 
     /// The engine stops itself when the device's sample rate or channel count changes.
     var isOnCurrentDevice: Bool {
-        engine.isRunning && (try? Self.connectedMicrophone()) == deviceUID
+        engine.isRunning && (try? Self.connectedMicrophone()) == device
     }
 
-    /// The UID of the default microphone. With none attached, macOS can pick CallCue's own tap device as the default input.
-    private static func connectedMicrophone() throws -> String? {
+    /// The default microphone. With none attached, macOS can pick CallCue's own tap device as the default input.
+    static func connectedMicrophone() throws -> AudioObjectID? {
         let device = try AudioObjectID.system.read(
             kAudioHardwarePropertyDefaultInputDevice, initial: AudioObjectID(0))
         guard device != kAudioObjectUnknown else { return nil }
         let uid = try device.readString(kAudioDevicePropertyDeviceUID)
-        return uid.hasPrefix(ProcessTapCapture.deviceUIDPrefix) ? nil : uid
+        return uid.hasPrefix(ProcessTapCapture.deviceUIDPrefix) ? nil : device
     }
 
     /// Asks only when there is a microphone to use.

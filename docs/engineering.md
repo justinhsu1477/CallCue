@@ -32,6 +32,9 @@
 - **交給音訊框架的回呼，要在 `@MainActor` 以外的地方建立**，否則在音訊執行緒執行時會當掉。
 - **macOS 27 起 `installTap` 已淘汰**，改用 `installAudioTap`。它會丟出錯誤，回呼收到的是唯讀的緩衝區。（只用記憶體裡的資料確認過複製結果相同，還沒用真的麥克風實測）
 - **格式用讀的，不要寫死。** 取樣率和聲道會隨耳機改變。
+- **tap 自己說的取樣率可能是錯的。** 接藍牙耳機時它說 48000 Hz，聲音其實以 16000 或 24000 Hz 送來，文字就變成亂碼或完全沒有。（[別人的回報](https://github.com/silverstein/minutes/issues/1165)）所以改讀聚合裝置最後一個輸入串流的格式，再用 `RateCheck` 數每秒真的收到多少，不合就用數出來的。開頭約 1 秒會先等確認再送去辨識，不會漏。（用標錯取樣率的合成語音測過，真的耳機還沒實測）
+- **多聲道要自己混成一個聲道。** `AVAudioConverter` 把兩個聲道轉成一個時只留左邊，三個以上會變成無聲。混音後的音量跟最大聲的聲道一樣，不能取平均，否則只有一個聲道有聲音時會太小聲。（實測）
+- **有聲音不代表聽得懂。** `SignalWatch` 看到大約 20 秒像說話的聲音卻沒有任何文字，就提示使用者。（用合成的雜音實測）
 - **收尾要成對**：停止、移除回呼、銷毀聚合裝置、銷毀 tap，中途失敗也一樣要收。[Apple](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
 - **換裝置時收音會停，但不會報錯。** `AVAudioEngine` 在取樣率或聲道改變時會自己停下（標頭檔寫明），聚合裝置則綁著開始時的輸出裝置。所以每半秒檢查一次預設裝置，也看聲音有沒有持續送來；變了就關掉重開，間隔逐次拉長到 4 秒，避免一直快速重開。（規則用假裝置測過，真的耳機還沒實測）
 - **`kAudioAggregateDeviceTapAutoStartKey` 設成 false。** 設成 true 時，要等 App 發出第一個聲音才開始送資料（標頭檔寫明），分不出是對方安靜還是裝置壞了。（設成 false 後用合成語音確認收得到聲音）
@@ -84,7 +87,7 @@
 
 ## 隱私
 
-- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句都不進 log。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
+- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`log show --last 1h --predicate 'subsystem == "CallCue"'`。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
 
 ## 測試
 
