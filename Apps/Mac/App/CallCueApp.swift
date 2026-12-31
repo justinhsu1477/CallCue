@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let calendar = CalendarWriter()
         desk = SuggestionDesk(
-            findPlans: PlanDetector().plans(in:on:),
+            findPlans: { try await PlanDetector().plans(in: $0, on: $1) },
             calendar: .init(request: calendar.requestAccess, add: calendar.add), store: store)
         super.init()
         monitor.onCountdown = { [weak self] in self?.showWindow() }

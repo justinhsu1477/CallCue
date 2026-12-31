@@ -20,7 +20,7 @@ CallCue/
     CallCueCore/         純邏輯和它的測試，不碰畫面和硬體
   scripts/               check.sh（檢查）、build-app.sh（打包）、check-private-info.sh（找私人資訊）、hooks/（push 前檢查）
   docs/                  文件
-  experiments/           拋棄式實驗，App 不會用到
+  experiments/           實驗和準確度的評分，App 不會用到
 ```
 
 ## 每個資料夾能放什麼
@@ -29,7 +29,7 @@ CallCue/
 |---|---|---|
 | `Apps/Mac/App` | 把各部分接起來的程式 | 規則、畫面細節 |
 | `Apps/Mac/Listening` | Core Audio、麥克風、Speech、聽的開始和結束 | SwiftUI 畫面 |
-| `Apps/Mac/PlanDetection` | FoundationModels 的提示和錯誤說明 | 日期和時間的計算 |
+| `Apps/Mac/PlanDetection` | FoundationModels 的兩個問題、提示和錯誤說明 | 日期和時間的計算 |
 | `Apps/Mac/Suggestions` | 掛斷後的流程、加入和忽略、待處理清單的存檔 | SwiftUI 畫面、EventKit、FoundationModels |
 | `Apps/Mac/Calendar` | EventKit | 要不要加入的判斷 |
 | `Apps/Mac/UI` | SwiftUI 畫面、畫面文字、只跟畫面有關的狀態 | Core Audio、Speech、判斷規則 |
