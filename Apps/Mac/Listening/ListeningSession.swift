@@ -9,7 +9,21 @@ import Observation
 @MainActor
 @Observable
 final class ListeningSession {
+    /// How well one side can be followed right now.
+    enum Hearing: Equatable {
+        /// No sound has arrived yet since the side was opened.
+        case opening
+        case heard
+        /// Capture stopped for this reason and will be tried again.
+        case lost(String)
+        case silent
+        /// There is sound, but no words come out of it.
+        case wordless
+    }
+
     struct Channel {
+        /// Whether sound is arriving, even if it is silent.
+        var isOpen = false
         var peak: Float = 0
         var watch = SignalWatch()
         /// Why this side is not being heard right now.
@@ -19,6 +33,13 @@ final class ListeningSession {
         var wasHeardBefore = false
         /// Seconds between the start of listening and the first capture of this side.
         var missedAtStart = 0.0
+
+        var hearing: Hearing {
+            if let problem { return .lost(problem) }
+            if watch.looksDead { return .silent }
+            if watch.lacksWords { return .wordless }
+            return isOpen ? .heard : .opening
+        }
     }
 
     /// Whether sound can be turned into text. Nothing is captured until it is `ready`.
@@ -32,9 +53,11 @@ final class ListeningSession {
     }
 
     private(set) var isListening = false
-    private(set) var transcript = Transcript()
+    private(set) var transcript = CallTranscript()
     private(set) var channels: [Speaker: Channel] = [:]
     private(set) var recognition: Recognition = .preparing
+    /// LINE's processes that play sound CallCue does not listen to.
+    private(set) var unheardPlayers: [String] = []
 
     private let processes: SourceProcesses
     private let logger = Logger(subsystem: "CallCue", category: "listening")
@@ -42,6 +65,9 @@ final class ListeningSession {
     private var work: Task<Void, Never>?
     /// Recognition outlives listening by a moment. Words from any other run are dropped.
     private var currentRun = 0
+    /// Counts how often the text was cleared, so that words from before can be told apart.
+    private var clears = 0
+    private var clearedAt = -Double.infinity
 
     init(processes: SourceProcesses) {
         self.processes = processes
@@ -53,23 +79,30 @@ final class ListeningSession {
         currentRun += 1
         let run = currentRun
         let origin = HostClock.now
-        transcript = Transcript()
+        transcript.start(run, at: .now)
         recognition = .preparing
+        unheardPlayers = []
+        let summary = RunSummary()
         let hearsUser = processes.source == .line
         channels = [.other: Channel()]
         if hearsUser { channels[.user] = Channel() }
-        logger.info("Listening started")
+        logger.notice(
+            "Listening started, run \(run), parts of text: \(self.transcript.parts.count)")
         work = Task {
+            defer { summary.write(to: logger, run: run) }
             guard let speech = await prepareRecognition(in: run) else { return }
             // The two sides are independent: one failing must not silence the other.
-            async let other: Void = listen(to: .other, in: run, since: origin, with: speech) {
-                [processes] in
+            async let other: Void = listen(
+                to: .other, in: run, since: origin, with: speech, summary: summary
+            ) { [processes] in
                 let running = try await processes.current()
                 guard !running.isEmpty else { throw ListeningError.sourceNotRunning }
                 return try ProcessTapCapture(processes: running)
             }
             if hearsUser {
-                await listen(to: .user, in: run, since: origin, with: speech) {
+                await listen(
+                    to: .user, in: run, since: origin, with: speech, summary: summary
+                ) {
                     try await MicrophoneCapture.requestAccess()
                     // The call may have ended while a permission prompt was open.
                     guard isActive(run) else { throw CancellationError() }
@@ -81,17 +114,20 @@ final class ListeningSession {
     }
 
     /// Ends the captures. Recognition then finishes the last words on its own.
-    func stop() {
+    func stop(because reason: StopReason) {
         guard isListening else { return }
         isListening = false
         for capture in captures.values { capture.stop() }
         captures = [:]
-        logger.info("Listening stopped")
+        transcript.end(at: .now)
+        logger.notice(
+            "Listening stopped, run \(self.currentRun): \(reason.rawValue, privacy: .public)")
     }
 
-    /// Stops and forgets everything heard, including words still being recognized.
+    /// Stops and forgets everything heard, including words still being recognized and the text from
+    /// before a short gap.
     func discard() {
-        stop()
+        stop(because: .declined)
         clearTranscript()
         channels = [:]
     }
@@ -104,7 +140,9 @@ final class ListeningSession {
             for speaker in channels.keys { channels[speaker]?.peak = 0 }
         }
         for speaker in channels.keys { channels[speaker]?.missedAtStart = 0 }
-        transcript = Transcript()
+        clears += 1
+        clearedAt = HostClock.now
+        transcript.clear()
     }
 
     /// Waits for the last words after listening stops.
@@ -123,7 +161,7 @@ final class ListeningSession {
                 recognition = .ready
                 return setup
             } catch {
-                logger.error("Recognition not ready: \(type(of: error), privacy: .public)")
+                logger.error("Recognition not ready: \(error.logDescription, privacy: .public)")
                 guard isActive(run) else { break }
                 if error is SpeechError {
                     recognition = .unavailable(error.localizedDescription)
@@ -146,36 +184,78 @@ final class ListeningSession {
     /// Keeps one side open until the run ends, opening it again whenever it is lost.
     private func listen(
         to speaker: Speaker, in run: Int, since origin: Double, with speech: SpeechPipeline.Setup,
-        open: () async throws -> any Capture
+        summary: RunSummary, open: () async throws -> any Capture
     ) async {
         var recovery = CaptureRecovery()
         var wasOpened = false
+        var lastFailure: String?
+        var device: CaptureDevice?
+        var doubtedRates: [Double] = []
+        summary.sides[speaker] = RunSummary.Side()
         while isActive(run) {
+            var isOpen = false
             do {
                 let capture = try await open()
                 defer { capture.stop() }
                 guard isActive(run) else { break }
                 captures[speaker] = capture
-                if !wasOpened { channels[speaker]?.missedAtStart = HostClock.now - origin }
+                summary.sides[speaker]?.statedRate = capture.statedRate
+                if capture.device != device { doubtedRates = [] }
+                device = capture.device
+                if !wasOpened {
+                    let missed = HostClock.now - origin
+                    channels[speaker]?.missedAtStart = missed
+                    summary.sides[speaker]?.missedAtStart = missed
+                }
+                logger.notice(
+                    """
+                    Capture \(wasOpened ? "reopened" : "opened", privacy: .public), run \(run), \
+                    \(speaker.logName, privacy: .public), stated rate \(Int(capture.statedRate))
+                    """)
                 wasOpened = true
+                isOpen = true
+                lastFailure = nil
                 recovery.opened(at: HostClock.now)
                 let watcher = Task { [recovery] in
                     await watch(capture, of: speaker, in: run, recovery: recovery)
                 }
                 defer { watcher.cancel() }
-                try await SpeechPipeline.run(speech, audio: capture.sink.audio, origin: origin) {
-                    [weak self] peak, seconds in
-                    await self?.updateLevel(of: speaker, peak: peak, seconds: seconds, in: run)
-                } onUpdate: { [weak self] update in
-                    await self?.add(update, from: speaker, in: run)
+                var intake = SoundIntake()
+                intake.doubtedRates = doubtedRates
+                var ending: SpeechPipeline.Ending
+                repeat {
+                    let clears = clears
+                    intake.notBefore = clearedAt
+                    ending = try await SpeechPipeline.run(
+                        speech, audio: capture.sink.audio, origin: origin, intake: intake
+                    ) { [weak self] sound in
+                        await self?.add(sound, from: speaker, in: run, to: summary)
+                        return await self?.clears == clears
+                    } onUpdate: { [weak self] update in
+                        await self?.add(update, from: speaker, in: run, after: clears, to: summary)
+                    }
+                    if case .textCleared(let next) = ending { intake = next }
+                } while ending.isTextCleared
+                if case .rateChanged(let before) = ending {
+                    doubtedRates.append(before)
+                    if isActive(run) { lose(speaker, because: "聲音的取樣率變了。") }
                 }
             } catch {
                 if run == currentRun, !(error is CancellationError) {
                     lose(speaker, because: error.localizedDescription)
                 }
-                logger.error(
-                    "Capture or recognition failed: \(type(of: error), privacy: .public)")
+                // Without a microphone this fails every few seconds. Once in the log is enough.
+                if error.logDescription != lastFailure {
+                    lastFailure = error.logDescription
+                    logger.error(
+                        """
+                        Capture or recognition failed, run \(run), \
+                        \(speaker.logName, privacy: .public): \
+                        \(error.logDescription, privacy: .public)
+                        """)
+                }
             }
+            if isOpen, isActive(run) { summary.sides[speaker]?.timesLost += 1 }
             await wait(recovery.failed(at: HostClock.now), in: run)
             if isActive(run), let watch = channels[speaker]?.watch {
                 if watch.hasHeardSound { channels[speaker]?.wasHeardBefore = true }
@@ -191,10 +271,16 @@ final class ListeningSession {
         _ capture: any Capture, of speaker: Speaker, in run: Int, recovery: CaptureRecovery
     ) async {
         while !Task.isCancelled, isActive(run) {
-            if !capture.isOnCurrentDevice
+            if speaker == .other, unheardPlayers != processes.unheardPlayers {
+                unheardPlayers = processes.unheardPlayers
+            }
+            let deviceChanged = !capture.isOnCurrentDevice
+            if deviceChanged
                 || recovery.isStalled(lastSound: capture.sink.lastSound, now: HostClock.now)
             {
-                logger.info("Capture lost, opening it again")
+                logger.error(
+                    "\(deviceChanged ? "Device or format changed" : "No sound arriving", privacy: .public)"
+                )
                 lose(speaker, because: "收音裝置有變動，或沒有回應。")
                 capture.stop()
                 return
@@ -204,27 +290,49 @@ final class ListeningSession {
     }
 
     private func lose(_ speaker: Speaker, because problem: String) {
-        captures[speaker] = nil
+        if captures.removeValue(forKey: speaker) != nil {
+            logger.error(
+                "Capture lost, run \(self.currentRun), \(speaker.logName, privacy: .public)")
+        }
+        channels[speaker]?.isOpen = false
         channels[speaker]?.peak = 0
         channels[speaker]?.problem = problem
     }
 
-    private func updateLevel(
-        of speaker: Speaker, peak: Float, seconds: Double, in run: Int
+    private func add(
+        _ sound: SpeechPipeline.Sound, from speaker: Speaker, in run: Int, to summary: RunSummary
     ) {
+        if let rate = sound.rate, let before = summary.sides[speaker]?.realRate, rate != before {
+            logger.notice(
+                """
+                Real rate, run \(run), \(speaker.logName, privacy: .public): \
+                from \(Int(before)) to \(Int(rate))
+                """)
+        }
+        summary.sides[speaker]?.add(sound)
         guard run == currentRun else { return }
-        channels[speaker]?.watch.add(peak: peak, seconds: seconds)
+        channels[speaker]?.watch.add(peak: sound.peak, seconds: sound.seconds)
         // Sound captured before a loss can still arrive here. It does not mean the side is back.
         guard captures[speaker] != nil else { return }
-        channels[speaker]?.peak = peak
+        channels[speaker]?.peak = sound.peak
         channels[speaker]?.problem = nil
+        channels[speaker]?.isOpen = true
     }
 
-    private func add(_ update: SpeechPipeline.Update, from speaker: Speaker, in run: Int) {
-        guard run == currentRun else { return }
+    private func add(
+        _ update: SpeechPipeline.Update, from speaker: Speaker, in run: Int,
+        after clears: Int, to summary: RunSummary
+    ) {
+        guard clears == self.clears else { return }
+        // Recognition can also deliver a full stop on its own.
+        let hasWords = update.text.contains { $0.isLetter || $0.isNumber }
+        if update.isFinal, hasWords { summary.sides[speaker]?.lines += 1 }
+        // Words can still belong to a run from before a short gap.
         transcript.add(
             .init(speaker: speaker, start: update.start, text: update.text),
-            isFinal: update.isFinal)
+            isFinal: update.isFinal, to: run)
+        guard run == currentRun, hasWords else { return }
+        channels[speaker]?.watch.addWords()
     }
 }
 
