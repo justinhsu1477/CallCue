@@ -37,7 +37,8 @@ enum LinePicker {
                             description:
                                 "Numbers of the lines to show again, in call order. Empty when none matters.",
                             schema: .init(
-                                arrayOf: number, minimumElements: 0, maximumElements: window.limit))
+                                arrayOf: number, minimumElements: 0,
+                                maximumElements: KeyLines.Window.limit))
                     ]), dependencies: [])
             // A new session each time, so nothing carries over from one window to the next. Without
             // the limit on its length, an answer can run on for minutes.

@@ -10,6 +10,9 @@ public struct Transcript: Sendable {
         /// Seconds since listening started.
         public let start: Double
         public let text: String
+        /// Whether it is a "嗯" said while the other person was in the middle of a sentence, so it is
+        /// not taken as an answer. Only known after `withWholeSentences`.
+        public fileprivate(set) var interrupts = false
 
         public init(speaker: Speaker, start: Double, text: String) {
             self.speaker = speaker
@@ -47,9 +50,9 @@ public struct Transcript: Sendable {
 
 extension Transcript {
     /// The same call with sentences that a pause cut into several lines put back together, for
-    /// finding plans. "禮拜五" and "晚上七點" only make sense as one line.
+    /// finding plans and the lines that matter. "禮拜五" and "晚上七點" only make sense as one line.
     ///
-    /// A short "嗯" from the listener does not end a sentence. It is listed after it.
+    /// A short "嗯" from the listener does not end a sentence. It is listed after it and `interrupts`.
     public var withWholeSentences: Transcript {
         var whole = Transcript()
         for line in lines {
@@ -66,6 +69,9 @@ extension Transcript {
                     speaker: line.speaker, start: whole.lines[last].start,
                     // Together they can form a date that neither held alone.
                     text: MisheardWords.corrected(whole.lines[last].text + " " + line.text))
+                for listening in whole.lines.indices.dropFirst(last + 1) {
+                    whole.lines[listening].interrupts = true
+                }
             } else {
                 whole.lines.append(line)
             }
