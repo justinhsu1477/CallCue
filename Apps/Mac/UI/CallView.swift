@@ -23,30 +23,45 @@ struct CallStatusBar: View {
                 }
             }
             // Here rather than on the call page, so that every page and the menu bar show it.
+            if let message = monitor.session.recognitionMessage { warning(message) }
             ForEach([Speaker.other, .user], id: \.self) { speaker in
-                if let message = monitor.session.message(about: speaker) {
-                    Label(message, systemImage: "exclamationmark.triangle")
-                        .font(.callout)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                if let message = monitor.session.message(about: speaker) { warning(message) }
             }
         }
+    }
+
+    private func warning(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 extension ListeningSession {
+    /// Why no words can appear. One that cannot recover stays after the call, to explain it.
+    fileprivate var recognitionMessage: String? {
+        switch recognition {
+        case .preparing, .ready: nil
+        case .retrying(let problem): isListening ? "\(problem)CallCue 會自動重試。" : nil
+        case .unavailable(let problem): problem
+        }
+    }
+
     /// What the user should know about a side that is not being heard.
     fileprivate func message(about speaker: Speaker) -> String? {
         guard let channel = channels[speaker] else { return nil }
-        if let problem = channel.problem {
-            return "\(speaker.label)的聲音停了。\(problem)"
-                + (isListening ? "CallCue 會自動重試，接上後繼續聽。" : "")
+        // After the call it no longer matters that a side was lost.
+        if isListening, let problem = channel.problem {
+            return "\(speaker.label)的聲音停了。\(problem)CallCue 會自動重試，接上後繼續聽。"
         }
         guard channel.watch.looksDead else { return nil }
-        if channel.wasReopened { return "重新接上後，\(speaker.label)那邊一直沒有聲音。請檢查耳機。" }
+        if channel.wasHeardBefore {
+            return isListening ? "重新接上後，\(speaker.label)那邊一直沒有聲音。請檢查耳機。" : nil
+        }
         return switch speaker {
         case .other:
-            "對方那邊一直沒有聲音。請檢查「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」是否允許 CallCue。"
+            // The other person may simply be quiet. A missing permission looks exactly the same.
+            "還沒聽到對方的聲音。如果對方已經在講話，請檢查「系統設定 → 隱私權與安全性 → 螢幕與系統錄音」是否允許 CallCue。"
         case .user:
             "你那邊一直沒有聲音。請檢查耳機麥克風是否靜音。"
         }
@@ -57,7 +72,13 @@ extension CallMonitor {
     typealias Status = (text: String, symbol: String)
 
     fileprivate var status: Status {
-        if session.isListening { return ("正在聽", "waveform") }
+        if session.isListening {
+            return switch session.recognition {
+            case .preparing: ("正在準備語音辨識，還沒開始聽", "hourglass")
+            case .ready: ("正在聽", "waveform")
+            case .retrying, .unavailable: ("語音辨識不能用，沒有在聽", "waveform.slash")
+            }
+        }
         return switch phase {
         case .idle: ("等待 LINE 通話", "phone")
         case .countdown: ("偵測到通話，3 秒後開始聽", "phone.badge.waveform")

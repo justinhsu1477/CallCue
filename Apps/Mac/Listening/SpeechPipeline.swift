@@ -23,20 +23,26 @@ enum SpeechPipeline {
         let isFinal: Bool
     }
 
-    /// Runs until `audio` ends and its last words are recognized.
-    /// - Parameter origin: When listening started, on `HostClock`.
-    static func run(
-        audio: AsyncStream<CapturedAudio>, origin: Double,
-        onLevel: @escaping @Sendable (_ peak: Float, _ seconds: Double) async -> Void,
-        onUpdate: @escaping @Sendable (Update) async -> Void
-    ) async throws {
+    /// What recognition needs, checked before any sound is captured.
+    struct Setup: Sendable {
+        fileprivate let locale: Locale
+        fileprivate let format: AVAudioFormat
+
+        /// Each run needs its own.
+        fileprivate static func transcriber(for locale: Locale) -> SpeechTranscriber {
+            var preset = SpeechTranscriber.Preset.progressiveTranscription
+            preset.attributeOptions.insert(.audioTimeRange)
+            return SpeechTranscriber(locale: locale, preset: preset)
+        }
+    }
+
+    /// Downloads the language model if needed. A `SpeechError` means trying again cannot help.
+    static func prepare() async throws -> Setup {
         guard
             let locale = await SpeechTranscriber.supportedLocale(
                 equivalentTo: Locale(identifier: "zh_TW"))
         else { throw SpeechError.languageUnavailable }
-        var preset = SpeechTranscriber.Preset.progressiveTranscription
-        preset.attributeOptions.insert(.audioTimeRange)
-        let transcriber = SpeechTranscriber(locale: locale, preset: preset)
+        let transcriber = Setup.transcriber(for: locale)
         if let request = try await AssetInventory.assetInstallationRequest(
             supporting: [transcriber])
         {
@@ -46,18 +52,24 @@ enum SpeechPipeline {
             let format = await SpeechAnalyzer.bestAvailableAudioFormat(
                 compatibleWith: [transcriber])
         else { throw SpeechError.formatUnavailable }
+        return Setup(locale: locale, format: format)
+    }
 
+    /// Runs until `audio` ends and its last words are recognized.
+    /// - Parameter origin: When listening started, on `HostClock`.
+    static func run(
+        _ setup: Setup, audio: AsyncStream<CapturedAudio>, origin: Double,
+        onLevel: @escaping @Sendable (_ peak: Float, _ seconds: Double) async -> Void,
+        onUpdate: @escaping @Sendable (Update) async -> Void
+    ) async throws {
+        let transcriber = Setup.transcriber(for: setup.locale)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
         let (inputs, inputBuilder) = AsyncStream.makeStream(of: AnalyzerInput.self)
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask {
                 for try await result in transcriber.results {
-                    await onUpdate(
-                        Update(
-                            start: start(of: result),
-                            text: String(result.text.characters),
-                            isFinal: result.isFinal))
+                    for update in updates(from: result) { await onUpdate(update) }
                 }
             }
             group.addTask {
@@ -69,7 +81,7 @@ enum SpeechPipeline {
                     await onLevel(chunk.peak, chunk.seconds)
                     if converter?.source != chunk.buffer.format {
                         converter = try SpeechFormatConverter(
-                            from: chunk.buffer.format, to: format)
+                            from: chunk.buffer.format, to: setup.format)
                     }
                     let time = max(0, chunk.start - origin)
                     start = timeline.add(start: time, seconds: chunk.seconds) ?? start
@@ -103,11 +115,25 @@ enum SpeechPipeline {
         }
     }
 
-    /// When the first word was spoken. The range of the whole result also covers the silence before
-    /// it, which would sort an answer ahead of the question.
-    private static func start(of result: SpeechTranscriber.Result) -> Double {
-        let firstWord = result.text.runs.lazy.compactMap(\.audioTimeRange).first
-        return (firstWord ?? result.range).start.seconds
+    /// One update per part of a finished result, because one result can cover several sentences and
+    /// the pauses between them. The range of the whole result also covers the silence before it,
+    /// which would sort an answer ahead of the question, so the word times are used instead.
+    private static func updates(from result: SpeechTranscriber.Result) -> [Update] {
+        let text = String(result.text.characters)
+        guard result.isFinal else {
+            return [Update(start: result.range.start.seconds, text: text, isFinal: false)]
+        }
+        var end = result.range.start.seconds
+        let words = result.text.runs.map { run in
+            // A word without its own time directly follows the previous one.
+            let start = run.audioTimeRange?.start.seconds ?? end
+            end = run.audioTimeRange?.end.seconds ?? end
+            return TimedWord(
+                text: String(result.text[run.range].characters), start: start, end: end)
+        }
+        let parts = PauseSplit(words).parts
+        guard !parts.isEmpty else { return [Update(start: end, text: text, isFinal: true)] }
+        return parts.map { Update(start: $0.start, text: $0.text, isFinal: true) }
     }
 }
 

@@ -69,7 +69,8 @@ public struct CallTracker: Sendable {
             return .callEnded(wasListening: wasListening)
         }
 
-        if case .countdown(let startedAt) = phase, now - startedAt >= countdown {
+        // Without activity the call may already be over, so wait until it is seen again.
+        if case .countdown(let startedAt) = phase, mayBeInCall, now - startedAt >= countdown {
             phase = .listening
             return .listeningStarted
         }

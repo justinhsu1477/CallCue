@@ -14,13 +14,25 @@ final class ListeningSession {
         var watch = SignalWatch()
         /// Why this side is not being heard right now.
         var problem: String?
-        /// Whether capture was opened again during this run, so `watch` covers only the time since.
-        var wasReopened = false
+        /// Whether this side was heard during this run before capture was opened again. `watch`
+        /// covers only the time since.
+        var wasHeardBefore = false
+    }
+
+    /// Whether sound can be turned into text. Nothing is captured until it is `ready`.
+    enum Recognition: Equatable {
+        case preparing
+        case ready
+        /// Not ready yet, for a reason that may pass, such as a failed download.
+        case retrying(String)
+        /// Will not work during this run.
+        case unavailable(String)
     }
 
     private(set) var isListening = false
     private(set) var transcript = Transcript()
     private(set) var channels: [Speaker: Channel] = [:]
+    private(set) var recognition: Recognition = .preparing
 
     private let source: CallSource
     private let logger = Logger(subsystem: "CallCue", category: "listening")
@@ -40,19 +52,22 @@ final class ListeningSession {
         let run = currentRun
         let origin = HostClock.now
         transcript = Transcript()
+        recognition = .preparing
         let hearsUser = source == .line
         channels = [.other: Channel()]
         if hearsUser { channels[.user] = Channel() }
         logger.info("Listening started")
         work = Task {
+            guard let speech = await prepareRecognition(in: run) else { return }
             // The two sides are independent: one failing must not silence the other.
-            async let other: Void = listen(to: .other, in: run, since: origin) { [source] in
+            async let other: Void = listen(to: .other, in: run, since: origin, with: speech) {
+                [source] in
                 let processes = try source.audioProcesses()
                 guard !processes.isEmpty else { throw ListeningError.sourceNotRunning }
                 return try ProcessTapCapture(processes: processes)
             }
             if hearsUser {
-                await listen(to: .user, in: run, since: origin) {
+                await listen(to: .user, in: run, since: origin, with: speech) {
                     try await MicrophoneCapture.requestAccess()
                     // The call may have ended while a permission prompt was open.
                     guard isActive(run) else { throw CancellationError() }
@@ -95,9 +110,39 @@ final class ListeningSession {
 
     private func isActive(_ run: Int) -> Bool { isListening && run == currentRun }
 
+    /// - Returns: Nil when the run ended first or recognition cannot work on this Mac.
+    private func prepareRecognition(in run: Int) async -> SpeechPipeline.Setup? {
+        while isActive(run) {
+            do {
+                let setup = try await SpeechPipeline.prepare()
+                guard isActive(run) else { break }
+                recognition = .ready
+                return setup
+            } catch {
+                logger.error("Recognition not ready: \(type(of: error), privacy: .public)")
+                guard isActive(run) else { break }
+                if error is SpeechError {
+                    recognition = .unavailable(error.localizedDescription)
+                    return nil
+                }
+                recognition = .retrying(error.localizedDescription)
+                await wait(5, in: run)
+            }
+        }
+        return nil
+    }
+
+    private func wait(_ seconds: Double, in run: Int) async {
+        let end = HostClock.now + seconds
+        while isActive(run), HostClock.now < end {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     /// Keeps one side open until the run ends, opening it again whenever it is lost.
     private func listen(
-        to speaker: Speaker, in run: Int, since origin: Double, open: () async throws -> any Capture
+        to speaker: Speaker, in run: Int, since origin: Double, with speech: SpeechPipeline.Setup,
+        open: () async throws -> any Capture
     ) async {
         var recovery = CaptureRecovery()
         while isActive(run) {
@@ -111,7 +156,7 @@ final class ListeningSession {
                     await watch(capture, of: speaker, in: run, recovery: recovery)
                 }
                 defer { watcher.cancel() }
-                try await SpeechPipeline.run(audio: capture.sink.audio, origin: origin) {
+                try await SpeechPipeline.run(speech, audio: capture.sink.audio, origin: origin) {
                     [weak self] peak, seconds in
                     await self?.updateLevel(of: speaker, peak: peak, seconds: seconds, in: run)
                 } onUpdate: { [weak self] update in
@@ -124,13 +169,10 @@ final class ListeningSession {
                 logger.error(
                     "Capture or recognition failed: \(type(of: error), privacy: .public)")
             }
-            let retryAt = HostClock.now + recovery.failed(at: HostClock.now)
-            while isActive(run), HostClock.now < retryAt {
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            if isActive(run) {
+            await wait(recovery.failed(at: HostClock.now), in: run)
+            if isActive(run), let watch = channels[speaker]?.watch {
+                if watch.hasHeardSound { channels[speaker]?.wasHeardBefore = true }
                 channels[speaker]?.watch = SignalWatch()
-                channels[speaker]?.wasReopened = true
             }
         }
         if run == currentRun { channels[speaker]?.peak = 0 }
