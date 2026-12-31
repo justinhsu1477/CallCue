@@ -45,7 +45,7 @@ struct SelfTest {
             "heard sound = \(channel?.watch.hasHeardSound ?? false),",
             "problem = \(channel?.problem ?? "none"),",
             "recognition = \(monitor.session.recognition)")
-        for line in monitor.session.transcript.lines {
+        for line in monitor.session.transcript.parts.flatMap(\.transcript.lines) {
             print("\(String(format: "%.1f", line.start))s: \(line.text)")
         }
         NSApp.terminate(nil)

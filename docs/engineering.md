@@ -32,6 +32,11 @@
 - **交給音訊框架的回呼，要在 `@MainActor` 以外的地方建立**，否則在音訊執行緒執行時會當掉。
 - **macOS 27 起 `installTap` 已淘汰**，改用 `installAudioTap`。它會丟出錯誤，回呼收到的是唯讀的緩衝區。（只用記憶體裡的資料確認過複製結果相同，還沒用真的麥克風實測）
 - **格式用讀的，不要寫死。** 取樣率和聲道會隨耳機改變。
+- **tap 自己說的取樣率可能是錯的。** 接藍牙耳機時它說 48000 Hz，聲音其實以 16000 或 24000 Hz 送來，文字就變成亂碼或完全沒有。（[別人的回報](https://github.com/silverstein/minutes/issues/1165)）所以改讀聚合裝置最後一個輸入串流的格式，再用 `RateCheck` 數每秒真的收到多少，不合就用數出來的。開頭約 1 秒會先等確認再送去辨識，最多等 3 秒，不會漏。（用標錯取樣率的合成語音測過，真的耳機還沒實測）
+- **掉了幾塊聲音，看起來也像取樣率變低。** 44100 只比 48000 少 8%，每秒掉一塊 4096 個取樣就會看錯。真的變了，每一小段都會變長；掉聲音只有幾段變長。所以平均和中位數都符合才算。（用模擬的掉失、空檔和時間誤差測過）
+- **多聲道要自己混成一個聲道。** `AVAudioConverter` 把兩個聲道轉成一個時只留左邊，三個以上會變成無聲。混音後的音量跟最大聲的聲道一樣，不能取平均，否則只有一個聲道有聲音時會太小聲。（實測）
+- **有聲音不代表聽得懂。** `SignalWatch` 看到大約 20 秒像說話的聲音卻沒有任何文字，就提示使用者。（用合成的雜音實測）
+- **`mach_absolute_time` 在 Mac 睡眠時會停。** 它適合對齊聲音，但要算「隔了多久」就用 `ContinuousClock`。
 - **收尾要成對**：停止、移除回呼、銷毀聚合裝置、銷毀 tap，中途失敗也一樣要收。[Apple](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
 - **換裝置時收音會停，但不會報錯。** `AVAudioEngine` 在取樣率或聲道改變時會自己停下（標頭檔寫明），聚合裝置則綁著開始時的輸出裝置。所以每半秒檢查一次預設裝置，也看聲音有沒有持續送來；變了就關掉重開，間隔逐次拉長到 4 秒，避免一直快速重開。（規則用假裝置測過，真的耳機還沒實測）
 - **`kAudioAggregateDeviceTapAutoStartKey` 設成 false。** 設成 true 時，要等 App 發出第一個聲音才開始送資料（標頭檔寫明），分不出是對方安靜還是裝置壞了。（設成 false 後用合成語音確認收得到聲音）
@@ -49,6 +54,8 @@
   - 英文每個字母最多算 0.15 秒（實測慢速約 0.14 秒）。逐字母念的「KTV」比較久，可能算出太長的停頓。
 - **雙方共用裝置蓋在聲音上的時間（host time）。** 中間有缺漏時，用 `bufferStartTime` 告訴辨識真正的開始時間。前後重疊的聲音不能送進去。[Apple](https://developer.apple.com/documentation/speech/analyzerinput/init(buffer:bufferstarttime:))
 - 結束時要呼叫 finish，否則結果串流不會停，最後一句也可能收不到。
+
+- **清除文字後要重新開始辨識。** 句子還沒講完時，辨識器每次都送出整句，剛清掉的字會再出現。每個字的時間只是估計，不能靠它過濾。（用合成語音實測）
 
 ## 存檔
 
@@ -93,7 +100,9 @@
 
 - 系統錄音要在 Info.plist 放 `NSAudioCaptureUsageDescription`，麥克風放 `NSMicrophoneUsageDescription`。
 - **用固定的開發憑證簽章。** 系統用簽章認 App；沒簽或每次不同，權限視窗可能不出現，或一直重問。（[經驗談](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
-- **憑證在，簽章仍可能失敗**（`errSecInternalComponent`）：鑰匙圈還沒允許使用私鑰。在終端機執行一次打包腳本，按「永遠允許」。（實測）
+- **憑證在，簽章仍可能失敗**（`errSecInternalComponent`）：鑰匙圈還沒允許使用私鑰。在終端機執行一次打包腳本，輸入密碼後用滑鼠按「永遠允許」，之後就不再問（實測）。「允許」只算一次；輸入密碼後按 Enter 看起來等於「允許」（從系統 log 推測，還沒實測）。
+- **簽章失敗不一定是私鑰的問題。** 打包在簽章途中被中斷，會留下 `CallCue.cstemp`，下一次簽章就出現 `invalid or unsupported format for signature`。打包腳本會先刪掉上次的產物。（實測）
+- **不測收音或權限的工作，用 `check.sh` 編出的未簽章 App 就好**，在 `.build/check-app/Build/Products/Debug/CallCue.app`，不需要打包簽章。
 - **從 Finder 或 `open` 啟動 App。** 直接在終端機執行裡面的程式，權限可能算到終端機頭上。
 - 權限視窗一律由人來按，AI agent 不代按。
 
@@ -103,7 +112,7 @@
 
 ## 隱私
 
-- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句都不進 log。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
+- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`log show --last 1h --predicate 'subsystem == "CallCue"'`。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
 
 ## 測試
 

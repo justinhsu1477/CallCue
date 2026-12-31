@@ -10,7 +10,9 @@ final class ProcessTapCapture: Capture {
     let sink = AudioSink()
 
     private var outputID = AudioObjectID(kAudioObjectUnknown)
-    private var tapFormat = AudioStreamBasicDescription()
+    var device: CaptureDevice { CaptureDevice(id: outputID, rate: openedFormat.mSampleRate) }
+    private(set) var statedRate = 0.0
+    private var openedFormat = AudioStreamBasicDescription()
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
     private var ioProcID: AudioDeviceIOProcID?
@@ -29,14 +31,30 @@ final class ProcessTapCapture: Capture {
     var isOnCurrentDevice: Bool {
         guard
             let output = try? Self.defaultOutput(),
-            let format = try? tapID.read(
-                kAudioTapPropertyFormat, initial: AudioStreamBasicDescription())
+            let format = try? arrivingFormat()
         else { return false }
-        return output == outputID && format.mSampleRate == tapFormat.mSampleRate
-            && format.mChannelsPerFrame == tapFormat.mChannelsPerFrame
+        return output == outputID && format.mSampleRate == openedFormat.mSampleRate
+            && format.mChannelsPerFrame == openedFormat.mChannelsPerFrame
     }
 
-    private static func defaultOutput() throws -> AudioObjectID {
+    /// The format in which the aggregate device hands over the sound. The tap's own format can state
+    /// 48000 Hz while a Bluetooth headset makes the sound arrive at 16000 or 24000 Hz.
+    private func arrivingFormat() throws -> AudioStreamBasicDescription {
+        let streams = try deviceID.readObjects(
+            kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput)
+        // The same order as the buffers in `receiver`: the tap is always last.
+        if let stream = streams.last {
+            return try stream.read(
+                kAudioStreamPropertyVirtualFormat, initial: AudioStreamBasicDescription())
+        }
+        var format = try tapID.read(
+            kAudioTapPropertyFormat, initial: AudioStreamBasicDescription())
+        format.mSampleRate = try deviceID.read(
+            kAudioDevicePropertyNominalSampleRate, initial: Float64(0))
+        return format
+    }
+
+    static func defaultOutput() throws -> AudioObjectID {
         try AudioObjectID.system.read(
             kAudioHardwarePropertyDefaultOutputDevice, initial: AudioObjectID(0))
     }
@@ -72,9 +90,11 @@ final class ProcessTapCapture: Capture {
         try check(
             AudioHardwareCreateAggregateDevice(description as CFDictionary, &deviceID), "建立收音裝置")
 
-        tapFormat = try tapID.read(
-            kAudioTapPropertyFormat, initial: AudioStreamBasicDescription())
-        guard let format = AVAudioFormat(streamDescription: &tapFormat) else {
+        statedRate = try tapID.read(
+            kAudioTapPropertyFormat, initial: AudioStreamBasicDescription()
+        ).mSampleRate
+        openedFormat = try arrivingFormat()
+        guard let format = AVAudioFormat(streamDescription: &openedFormat) else {
             throw AudioError(step: "讀取聲音格式", status: kAudioHardwareUnsupportedOperationError)
         }
 
@@ -97,7 +117,8 @@ final class ProcessTapCapture: Capture {
             guard let tapped = buffers.last else { return }
             var list = AudioBufferList(mNumberBuffers: 1, mBuffers: tapped)
             let time = inputTime.pointee
-            let hostTime = time.mFlags.contains(.hostTimeValid) ? time.mHostTime : nil
+            let hostTime =
+                time.mFlags.contains(.hostTimeValid) ? HostClock.plausible(time.mHostTime) : nil
             if let chunk = CapturedAudio(copying: &list, format: format, hostTime: hostTime) {
                 sink.yield(chunk)
             }
