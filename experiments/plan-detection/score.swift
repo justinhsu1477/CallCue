@@ -1,7 +1,8 @@
 import CallCueCore
+import CryptoKit
 import Foundation
 
-/// Answers to both of the detector's questions for one plan, as `--save-answers` writes them.
+/// Answers to both of the detector's questions for one plan.
 struct Answered: Codable {
     let title: String
     let place: String
@@ -13,18 +14,18 @@ struct Answered: Codable {
     var day: String?
     var time: String?
 
-    init(_ found: FoundPlan, _ outcome: PlanOutcome) {
+    init(_ found: FoundPlan, _ outcome: PlanOutcome? = nil) {
         title = found.title
         place = found.place
         firstLine = found.lines.lowerBound + 1
         lastLine = found.lines.upperBound + 1
-        ending = outcome.ending
-        switch outcome.day {
+        ending = outcome?.ending
+        switch outcome?.day {
         case .day(let day): self.day = day.text
         case .unknown: day = "unknown"
-        case .cannotTell: day = nil
+        case .cannotTell, nil: day = nil
         }
-        time = outcome.time?.readings.first?.text
+        time = outcome?.time?.readings.first?.text
     }
 
     var found: FoundPlan? {
@@ -174,7 +175,8 @@ struct Options {
 
     /// Reads the answers from this file instead of asking the model.
     var answers: String?
-    var saveAnswers: String?
+    /// Keeps the model's answers in this file and asks only what is not in it.
+    var remember: String?
 
     init(_ arguments: [String]) {
         var rest = arguments[...]
@@ -183,7 +185,7 @@ struct Options {
             case "--all": showsAll = true
             case "--only": only = rest.popFirst()?.split(separator: ",").map(String.init) ?? []
             case "--answers": answers = rest.popFirst()
-            case "--save-answers": saveAnswers = rest.popFirst()
+            case "--remember": remember = rest.popFirst()
             default: file = argument
             }
         }
@@ -201,7 +203,19 @@ struct Scorer {
             try JSONDecoder().decode(
                 [String: [Answered]].self, from: Data(contentsOf: URL(filePath: $0)))
         }
-        var answers: [String: [Answered]] = [:]
+        var known: [String: [Answered]] = [:]
+        if let file = options.remember, let data = FileManager.default.contents(atPath: file) {
+            known = try JSONDecoder().decode([String: [Answered]].self, from: data)
+        }
+        var questions = 0
+        func remember(_ answers: [Answered], to question: String) throws {
+            known[question] = answers
+            questions += 1
+            // At once, so that a run that is stopped keeps what it has.
+            if let file = options.remember {
+                try JSONEncoder().encode(known).write(to: URL(filePath: file))
+            }
+        }
         var score = Score()
         for call in exam.calls
         where options.only.isEmpty || options.only.contains(where: call.id.hasPrefix) {
@@ -214,17 +228,25 @@ struct Scorer {
                 let result = try await PlanDetector().plans(in: call.transcript, on: today) {
                     whole in
                     if let given { return given.compactMap(\.found) }
-                    return try await PlanDetector.find(in: whole)
+                    let question = fingerprint(whole.numbered())
+                    if let answer = known[question] { return answer.compactMap(\.found) }
+                    let found = try await PlanDetector.find(in: whole)
+                    try remember(found.map { Answered($0) }, to: question)
+                    return found
                 } settle: { draft, whole in
                     let same = given?.filter { $0.title == draft.found.title } ?? []
                     // Two plans can have one title.
-                    let ready = (same.first { $0.found?.lines == draft.found.lines } ?? same.first)?
-                        .outcome(of: draft)
-                    let outcome =
-                        if let ready { ready } else {
-                            try await PlanDetector.outcome(of: draft, in: whole)
-                        }
-                    answers[call.id, default: []].append(Answered(draft.found, outcome))
+                    let match = same.first { $0.found?.lines == draft.found.lines } ?? same.first
+                    // Everything that `PlanDetector.outcome` puts into its question.
+                    let question = fingerprint(
+                        whole.numbered(), draft.title, draft.lineNumbers, draft.mayBelongTo,
+                        draft.needsDay, draft.mayMoveToUnknownDay, draft.dayChoices, draft.dayWords,
+                        draft.needsTime, draft.timeChoices, draft.timeWords)
+                    if let answer = (match ?? known[question]?.first)?.outcome(of: draft) {
+                        return answer
+                    }
+                    let outcome = try await PlanDetector.outcome(of: draft, in: whole)
+                    try remember([Answered(draft.found, outcome)], to: question)
                     return outcome
                 }
                 shown = result.plans.map(Shown.init)
@@ -241,10 +263,15 @@ struct Scorer {
             for line in problems + notes { print("  \(line)") }
         }
         score.printTotals()
-        if let file = options.saveAnswers {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(answers).write(to: URL(filePath: file))
+        if options.remember != nil {
+            print("Model:  asked \(questions) questions, the other answers were in the file")
         }
+    }
+
+    /// Tells one question to the model from another. `PROMPTS` from run.sh stands for what all of
+    /// them share: the app's prompts and the model itself.
+    private static func fingerprint(_ parts: Any?...) -> String {
+        let text = "\(ProcessInfo.processInfo.environment["PROMPTS"] ?? "") \(parts)"
+        return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }

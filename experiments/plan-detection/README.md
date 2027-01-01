@@ -7,12 +7,11 @@
 ```sh
 ./run.sh practice.json                      # 整份，約 12 分鐘
 ./run.sh practice.json --only move,refuse   # 只跑 id 開頭符合的通話，--all 連對的也印
-./run.sh practice.json --save-answers a.json   # 順便存下模型的回答
-./run.sh practice.json --answers a.json        # 用存下的回答重算，不跑模型，幾秒就好
+./run.sh practice.json --remember a.json    # 記住模型的回答，下次只問檔案裡沒有的
 ```
 
-- 只改程式、沒改提示時，用 `--answers` 重算最快。
-- **比較其他模型**：讓它產生一樣格式的檔案，再用 `--answers` 評分。檔案是「通話 id → 找到的約定」。`firstLine` 和 `lastLine` 從 1 開始算，算的是 `withWholeSentences` 接好後的句子。沒寫 `ending` 的約定，第二個問題改由本地模型回答。
+- **改程式時用 `--remember`**，第二次起幾秒就好。檔案照問題的內容存回答，所以改過的題目、規則讀出的不同選項、改過的提示或新的 macOS，都會再問模型。最後會印出這次問了幾題。
+- **比較其他模型**：讓它產生下面格式的檔案，再用 `--answers <檔案>` 評分。檔案是「通話 id → 找到的約定」。`firstLine` 和 `lastLine` 從 1 開始算，算的是 `withWholeSentences` 接好後的句子。沒寫 `ending` 的約定，第二個問題改由本地模型回答。
 
 ```json
 { "move-1": [ { "title": "打羽球", "place": "河濱球館", "firstLine": 1, "lastLine": 6,

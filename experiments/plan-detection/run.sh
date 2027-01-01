@@ -3,7 +3,7 @@
 # Usage: ./run.sh <calls.json> [options]. The options are listed in README.md.
 set -euo pipefail
 if (( $# == 0 )); then
-    echo "Usage: $0 <calls.json> [--all] [--only <id>] [--answers <file>] [--save-answers <file>]" >&2
+    echo "Usage: $0 <calls.json> [--all] [--only <id>] [--answers <file>] [--remember <file>]" >&2
     exit 2
 fi
 here=${0:A:h}
@@ -17,4 +17,6 @@ swiftc -O -swift-version 6 -parse-as-library -module-name CallCueCore \
     -o "$work/libCallCueCore.a" "$root"/Packages/CallCueCore/Sources/CallCueCore/*.swift
 swiftc -O -swift-version 6 -parse-as-library -I "$work" -L "$work" -lCallCueCore \
     -o "$work/score" "$root"/Apps/Mac/{LocalModel,PlanDetection}/*.swift "$here"/*.swift
+# An answer that --remember kept counts only for the same prompts and the same model.
+export PROMPTS=$(cat "$root"/Apps/Mac/{LocalModel,PlanDetection}/*.swift | shasum; sw_vers -buildVersion)
 "$work/score" "$@"
