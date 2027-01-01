@@ -4,7 +4,7 @@ Finish a phone call, get the plans you just made as suggestions, and add them to
 
 A personal tool, not for sale. "CallCue" is a working name.
 
-> **Status: stage 1 in progress.** The signed app captures synthetic speech from another app and transcribes it, with some wrong words. It has never been tested on a real LINE call, with a real microphone, or with a headset changed during a call. The permission prompts have not been tested either.
+> **Status: stage 1 in progress.** The signed app captures synthetic speech from another app and transcribes it, with some wrong words. It has never been tested on a real LINE call, with a real microphone, or with a headset changed during a call. The permission prompts for the microphone and the calendar have not been tested either.
 
 ## How it will work
 
@@ -75,7 +75,7 @@ Each stage has to meet its bar before the next one starts. One exception: a prev
 ## Build and check
 
 ```sh
-./scripts/check.sh       # app build, core tests, formatting and import rules; no signing needed
+./scripts/check.sh       # app build, core tests, formatting, import rules and git settings; no signing needed
 ./scripts/build-app.sh   # signed app
 open .build/CallCue.app
 ```
@@ -90,6 +90,8 @@ Everything except this README is written in Traditional Chinese.
 - [docs/adr/](docs/adr/): key decisions and the reasons behind them
 - [docs/architecture.md](docs/architecture.md): where code goes and which way dependencies point
 - [docs/working-with-ai.md](docs/working-with-ai.md): how to request, review and accept work done by AI agents
+- [REVIEW.md](REVIEW.md): what blocks a pull request, and the tools for a review
+- [docs/known-problems.md](docs/known-problems.md): known problems that are not fixed yet, and how to see each one
 - [docs/engineering.md](docs/engineering.md): engineering rules for the Swift code, with sources
 - [docs/research/platform-limits.md](docs/research/platform-limits.md): platform limits, similar products, and what hasn't been tested yet
 - [experiments/plan-detection/](experiments/plan-detection/): scores plan detection on invented calls with the real on-device model
