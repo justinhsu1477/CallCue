@@ -10,7 +10,7 @@ enum Promise: String {
     case hangUp = "README.md: \"After you hang up, it stops listening\""
     case byHand =
         "ADR-0003：「「手動開始」之後如果連續 30 秒看不到 LINE 在通話，就自己停止聽、保留文字並說明原因」"
-    case gaveUp = "docs/engineering.md：「超過 30 秒沒看到通話還在，就關掉收音、保留文字，等這通結束才會再自動聽」"
+    case gaveUp = "ADR-0003：「超過 30 秒沒看到通話還在，就關掉收音、保留文字，等這通結束才會再自動聽」"
     case wordsStay = """
         ADR-0003：「它會留到開始聽下一通，或使用者清除文字、結束 CallCue 為止。下一通如果隔不到一分鐘，\
         可能是同一通斷掉再接，所以文字接在後面。」「「這通不要」則先問一次才刪掉文字」
