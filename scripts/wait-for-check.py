@@ -16,10 +16,12 @@ MINUTE = 60
 
 
 def output(*command):
-    """What a command prints. When it fails, its own message is all there is to say."""
+    """What a command prints. Without an answer there is no result."""
     try:
-        return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout
-    except subprocess.CalledProcessError:
+        return subprocess.run(
+            command, check=True, stdout=subprocess.PIPE, text=True, timeout=MINUTE).stdout
+    except (OSError, subprocess.SubprocessError) as error:
+        print(error, file=sys.stderr)
         sys.exit(2)
 
 
@@ -49,11 +51,11 @@ def wait(commit):
     """Starts the check again where there was no machine. Returns the exit code."""
     print(f"Waiting for the check of {commit[:7]}.", flush=True)
     start = time.monotonic()
-    wanted = 1  # Right after a new start GitHub can still show the attempt before it.
+    old = None  # Right after a new start GitHub can still show the attempt before it.
     while time.monotonic() - start < 90 * MINUTE:
-        runs = github(f"actions/runs?head_sha={commit}")["workflow_runs"]
-        if runs and runs[0]["status"] == "completed" and runs[0]["run_attempt"] >= wanted:
-            run = runs[0]
+        runs = github(f"actions/workflows/ci.yml/runs?head_sha={commit}")["workflow_runs"]
+        run = runs[0] if runs else None
+        if run and run["status"] == "completed" and (run["id"], run["run_attempt"]) != old:
             how, details = ending(run)
             print(f"{how}: {details or run['html_url']}", flush=True)
             if how == "red":
@@ -65,9 +67,9 @@ def wait(commit):
                 print("It was started again three times already. Try later.")
                 return 2
             output("gh", "run", "rerun", str(run["id"]))
-            wanted = run["run_attempt"] + 1
-            print(f"Started again, attempt {wanted}.", flush=True)
-        elif not runs and time.monotonic() - start > 3 * MINUTE:
+            old = run["id"], run["run_attempt"]
+            print(f"Started again, attempt {run['run_attempt'] + 1}.", flush=True)
+        elif not run and time.monotonic() - start > 3 * MINUTE:
             print("There is none. Is it pushed? A merge conflict also keeps the check from starting.")
             return 2
         time.sleep(20)
