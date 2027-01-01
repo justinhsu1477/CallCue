@@ -17,7 +17,7 @@ for word in "$@"; do
     echo "$word? Only --all and --mixed, and --rules <commit> before everything else." >&2
     exit 2
 done
-[[ "$*" == *.json* ]] || set -- "$@" "$here"/{practice,holdout,moves,fresh*}.json
+[[ "$*" == *.json* ]] || set -- "$@" "$here"/{practice,holdout,moves,everyday,wordings,fresh*}.json
 
 swiftc -swift-version 6 -parse-as-library -module-name CallCueCore \
     -emit-library -static -emit-module -emit-module-path "$work/CallCueCore.swiftmodule" \

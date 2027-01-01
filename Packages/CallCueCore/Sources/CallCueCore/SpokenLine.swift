@@ -35,7 +35,7 @@ struct SpokenLine {
         offeredPeriod = withoutHour(
             text.matches(
                 of:
-                    /(早上|上午|中午|下午|傍晚|晚上)(?=可以|好|行|都|一起|見|吧|啊|呢|嗎|(?:出門|出發|集合)(?!的|時|前|後)|[，,。？?]|$)/
+                    /(早上|上午|中午|下午|傍晚|晚上)(?=可以|有空|好|行|都|一起|見|吧|啊|呢|嗎|(?:出門|出發|集合)(?!的|時|前|後)|[，,。？?]|$)/
             ).map { ($0.output.1, $0.range) })
         movedPeriod = Self.movedPeriod(in: text)
     }
@@ -113,8 +113,12 @@ extension SpokenLine {
 }
 
 extension SpokenLine {
-    /// "我沒空" or "不行".
-    var declines: Bool { SpokenReply(text).declines }
+    /// "我沒空" or "不行". In "禮拜五不行，禮拜六呢？" only the second half asks.
+    var declines: Bool {
+        text.matches(of: /[^，,。？?！!；;]+[？?]?/).contains {
+            SpokenReply(String($0.output)).declines
+        }
+    }
 
     /// Whether it suggests something else instead of what stands, as in "還是禮拜五？".
     var isAlternative: Bool { text.contains(/改|換|還是|不然|呢|要不(?!要)/) }
@@ -168,6 +172,9 @@ struct SpokenReply {
         ) && !isQuestion
     }
 
+    /// "來不及" and "沒辦法那麼早" speak against an hour, not against a day.
+    var declinesHour: Bool { declines && text.contains(/來不及|[那這]麼[早晚]|太[早晚]/) }
+
     /// "禮拜五可以" or "禮拜五我有空".
     var agrees: Bool {
         text.contains(/(?:^|[^沒不哪])(?:有空|方便|可以|[Oo][Kk])|放假|休假|沒事|沒有事|沒班|沒問題|好啊|好喔/)
@@ -218,7 +225,7 @@ struct SpokenShift {
     static func all(in text: String) -> [SpokenShift] {
         // "會晚半小時到" is being late, not a new time.
         let pattern =
-            /(提早|提前|往前(?:挪|移|推)?|早|順延|往後(?:延|挪|移|推)?|推遲|延後|延|晚|慢)(半|[0-9]{1,2}|[一二兩三四五六七八九十]{1,3})?(個?(?:小時|鐘頭)半?|個半(?:小時|鐘頭)|分鐘|天|個?(?:禮拜|星期|週|周))(?![一二三四五六日]|[內之以]|才?到|才|下班|起床|睡|出門)/
+            /(提早|提前|往前(?:挪|移|推)?|早|順延|往後(?:延|挪|移|推)?|推遲|延後|延|晚|慢)(半|[0-9]{1,2}|[一二兩三四五六七八九十]{1,3})?(個?(?:小時|鐘頭)半?|個半(?:小時|鐘頭)|分鐘|天|個?(?:禮拜|星期|週|周))(?![一二三四五六日末]|[內之以]|才?到|才|下班|起床|睡|出門)/
         let neighbours = text.matches(of: /隔天|隔日|第二天|前一天/).map {
             SpokenShift(
                 days: $0.output == "前一天" ? -1 : 1, minutes: 0, range: $0.range, isNeighbour: true)

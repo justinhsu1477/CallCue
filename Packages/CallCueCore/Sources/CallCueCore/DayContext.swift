@@ -49,6 +49,22 @@ struct DayContext {
                 continue
             }
             let days = meanings(of: spoken, after: result.last, in: text, today: today)
+            // "下禮拜一到禮拜三都可以" names the Tuesday as well, "上禮拜一到禮拜三都在下雨" no day.
+            if let end = found.dropFirst(index + 1).first, spoken.reaches(end, in: text),
+                case let all = (days ?? [spoken.day].compactMap(\.self))
+                    .flatMap({ Self.days(from: $0, to: end) }), spoken.day == nil || !all.isEmpty
+            {
+                if all.isEmpty { result.append(spoken) }
+                let range = spoken.range.lowerBound..<end.range.upperBound
+                result += all.map {
+                    SpokenDate(day: $0, range: range, isEither: true, kind: spoken.kind)
+                }
+                // "禮拜二到禮拜天都有開" is every week, so "禮拜六" after it may also be the next one.
+                let isEveryWeek = spoken.kind != .weekdayInWeek && !spoken.isDate
+                weekdays += all.map { ($0, isEveryWeek ? line - Self.justNamed - 1 : line) }
+                skipsNext = true
+                continue
+            }
             if let days {
                 result += days.map {
                     SpokenDate(day: $0, range: spoken.range, kind: spoken.kind)
@@ -66,7 +82,9 @@ struct DayContext {
 
     /// Keeps "下禮拜" and "十月" even without a day.
     private mutating func listen(to words: Substring, today: PlanDay) {
-        if let prefix = words.matches(of: /(下+|這)個?(?:禮拜|星期|週|周)/).last?.output.1 {
+        if let prefix = words.matches(
+            of: /(下+|這)個?(?:禮拜|星期|週|周|拜[一二三四五六])/
+        ).last?.output.1 {
             let weeks = prefix == "這" ? 0 : prefix.count
             week = (today.adding(days: 7 * weeks - today.weekday), line)
         }
@@ -117,6 +135,17 @@ struct DayContext {
             return Self.choices(spoken.day, [same?.day, inMonth], today: today)
         default: return nil
         }
+    }
+
+    /// Every day up to the end of "禮拜一到禮拜三", or none when that is more than a week.
+    private static func days(from start: PlanDay, to end: SpokenDate) -> [PlanDay] {
+        let length =
+            switch end.kind {
+            case .weekday(let weekday): (weekday - start.weekday + 7) % 7
+            default: end.day.map(start.days(until:))
+            }
+        guard let length, (1...7).contains(length) else { return [] }
+        return (0...length).map(start.adding(days:))
     }
 
     private static func choices(

@@ -15,7 +15,8 @@ enum SpokenPlace {
             return !place.isEmpty && days.isEmpty
                 && SpokenTime.all(in: String(place), days: days).isEmpty
                 && place.firstMatch(
-                    of: /一起|大家|照舊|一樣|沒變|^(?:哪裡|哪邊|那邊|這邊|旁邊|店家|平日|早上|上午|中午|下午|傍晚|晚上)$/) == nil
+                    of: /一起|大家|照舊|一樣|沒變|^點(?!心)|^(?:哪裡|哪邊|那邊|這邊|旁邊|店家|平日|早上|上午|中午|下午|傍晚|晚上|出發)$/)
+                    == nil
                 && transcript.lines.contains { names($0.text, place, title: title) }
         }.map(String.init)
         // "在我家" is sometimes answered as "在家".
