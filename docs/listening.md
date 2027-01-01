@@ -37,4 +37,5 @@
   - 英文每個字母最多算 0.15 秒（實測慢速約 0.14 秒）。逐字母念的「KTV」比較久，可能算出太長的停頓。
 - **雙方共用裝置蓋在聲音上的時間（host time）。** 中間有缺漏時，用 `bufferStartTime` 告訴辨識真正的開始時間。前後重疊的聲音不能送進去。[Apple](https://developer.apple.com/documentation/speech/analyzerinput/init(buffer:bufferstarttime:))
 - **`AnalyzerInputConverter` 在 Xcode 27.3 的 SDK 裡已經有了**（macOS 27 以上），可以把聲音轉成辨識要的格式。目前還是用自己寫的 `SpeechFormatConverter`，還沒換、也還沒實測。
+- **不管怎麼結束，都要呼叫 finish。** 正常結束、按「清除文字」、出錯、完全沒有聲音都一樣，否則結果串流不會停，最後一句也可能收不到。[experiments/call-flow](../experiments/call-flow/) 只抓得到正常結束那一種。
 - **清除文字後要重新開始辨識。** 句子還沒講完時，辨識器每次都送出整句，剛清掉的字會再出現。每個字的時間只是估計，不能靠它過濾。（用合成語音實測）

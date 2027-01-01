@@ -10,6 +10,7 @@
 ## 架構
 
 - **邏輯和硬體分開。** 狀態、日期、文字處理放在 `CallCueCore`，不碰麥克風、LINE 或畫面，才能用一般測試驗證。收音和畫面只做薄薄一層。資料夾和依賴方向見 [architecture.md](architecture.md)。
+- **停止聽之後，最後幾個字還會晚一點到。** 要用整通文字的，例如摘要和建議，先用 `ListeningSession.finishedParts()` 等辨識收尾，最多等 10 秒。（用虛構通話實測）
 - **不引入第三方套件**，除非 Apple 框架做不到。要加時先說明理由。
 - **腳本用什麼寫：** 讀資料或等待的用 Python，只用標準函式庫，要能用 Xcode 附的 Python 3.9 跑；照順序跑幾個指令的用 zsh；要跑 App 自己的程式的用 Swift。
 
@@ -45,7 +46,7 @@
 
 ## 隱私
 
-- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`/usr/bin/log show --last 1h --predicate 'subsystem == "CallCue"'`。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
+- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`/usr/bin/log show --last 1h --predicate 'subsystem == "CallCue" && process == "CallCue"'`，沒寫 `process` 就會混進模擬通話的紀錄（舊版的 [experiments/call-flow](../experiments/call-flow/) 還會寫）。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
 
 - **複製到剪貼簿時，用 `prepareForNewContents(with: .currentHostOnly)`**，否則文字會傳到使用者的其他裝置。這個限制沒有公開的方法可以讀回來，但系統會記下 `MakeGenerationLocalOnly`，用 `/usr/bin/log show --info` 看得到。（實測；沒有用第二台裝置試）
 - **在 zsh 腳本或 `zsh -c` 裡看紀錄，要寫 `/usr/bin/log`。** 只寫 `log` 會變成 zsh 自己的指令，只得到 `too many arguments`。一般的終端機視窗沒有這個問題。（實測）

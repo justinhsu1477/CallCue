@@ -25,12 +25,12 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 | 要改的 | 另外讀 |
 |---|---|
 | 使用者會看到的行為，不管在哪裡 | [README.md](README.md) 的規則和範圍 |
-| 通話偵測、收音、語音辨識：`Apps/Mac/Listening/`，`CallCueCore` 的 `CallTracker`、`CallTranscript`、`CaptureRecovery`、`PauseSplit`、`RateCheck`、`SignalWatch`、`SoundTimeline`、`StampCheck` | [docs/listening.md](docs/listening.md)、ADR-0003。換收音的方式再加 ADR-0001 |
+| 通話偵測、收音、語音辨識：`Apps/Mac/Listening/`，`CallCueCore` 的 `CallTracker`、`CallTranscript`、`CaptureRecovery`、`PauseSplit`、`RateCheck`、`SignalWatch`、`SoundTimeline`、`StampCheck`、`Transcript` | [docs/listening.md](docs/listening.md)、ADR-0003。換收音的方式再加 ADR-0001 |
 | 找約定、日期和時間：`Apps/Mac/PlanDetection/`，`CallCueCore` 的 `Plan*`、`Spoken*`、`DayContext`、`MisheardWords`、`Transcript` | [docs/plan-detection.md](docs/plan-detection.md)、ADR-0002、ADR-0004 |
-| 摘要：`Apps/Mac/LinePicking/`、`Apps/Mac/Summary/`、`SummaryView`、`KeyLines` | [docs/call-summary.md](docs/call-summary.md)、ADR-0007 |
+| 摘要：`Apps/Mac/LinePicking/`、`Apps/Mac/Summary/`、`SummaryView`、`KeyLines` | [docs/call-summary.md](docs/call-summary.md)、ADR-0003、ADR-0007 |
 | 怎麼問本地模型、怎麼顯示它的錯誤：`Apps/Mac/LocalModel/` | [docs/plan-detection.md](docs/plan-detection.md#問本地模型) 的「問本地模型」 |
-| 建議和待處理清單：`Apps/Mac/Suggestions/`、`SuggestionCard`、`PendingList` | ADR-0002、ADR-0003、ADR-0005 |
-| 行事曆：`Apps/Mac/Calendar/` | ADR-0005 |
+| 建議和待處理清單：`Apps/Mac/Suggestions/`、`SuggestionCard`、`MainView` 裡的清單、`PendingList` | ADR-0002、ADR-0003、ADR-0005 |
+| 行事曆：`Apps/Mac/Calendar/`，和 `Apps/Mac/Support/Info.plist` 裡的行事曆權限 | ADR-0003、ADR-0005 |
 | 其他畫面和按鈕：`Apps/Mac/UI/`、`Apps/Mac/App/` | ADR-0003。聽不到、聽不懂的提示再加 [docs/listening.md](docs/listening.md) |
 | 動態島 | ADR-0006 |
 | `experiments/` 的工具，改或用都算 | 那個資料夾的 README.md。改 `call-flow` 再加 ADR-0003 |
@@ -56,7 +56,7 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 
 ## 不能破的規則
 
-- 錄音和逐字稿只留在記憶體。log、測試資料、commit 和對外請求都只用合成或虛構的對話。
+- 錄音、逐字稿和摘要只留在記憶體。log、測試資料、commit 和對外請求都只用合成或虛構的對話。
 - 使用者按下「加入」，才寫入行事曆。
 - 需要付費或對外傳資料時，先問維護者。
 - 這個 repo 的所有內容都是寫給公開讀者看的：不放維護者的個人資訊、本機路徑或只有內部的人才懂的背景。
