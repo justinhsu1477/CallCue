@@ -10,7 +10,7 @@ enum Promise: String {
     case hangUp = "README.md: \"After you hang up, it stops listening\""
     case byHand =
         "ADR-0003：「「手動開始」之後如果連續 30 秒看不到 LINE 在通話，就自己停止聽、保留文字並說明原因」"
-    case gaveUp = "docs/engineering.md：「超過 30 秒沒看到通話還在，就關掉收音、保留文字，等這通結束才會再自動聽」"
+    case gaveUp = "ADR-0003：「超過 30 秒沒看到通話還在，就關掉收音、保留文字，等這通結束才會再自動聽」"
     case wordsStay = """
         ADR-0003：「它會留到開始聽下一通，或使用者清除文字、結束 CallCue 為止。下一通如果隔不到一分鐘，\
         可能是同一通斷掉再接，所以文字接在後面。」「「這通不要」則先問一次才刪掉文字」
@@ -44,11 +44,14 @@ enum Promise: String {
     ),
     (
         "Mac 睡醒後，手動開始的馬上就停了",
-        { $0 == .byHand && $1.work == .listen && $1.asleep > 30 && $2 == .wait }
+        { $0 == .byHand && $1.work == .listen && $1.sleptTooLong && $2 == .wait }
     ),
     (
         "Mac 睡醒後就不再聽這通，要等它結束",
-        { $0 == .countdown && $1.work == .listen && $1.asleep > 30 && $2 == .stayOut }
+        {
+            $0 == .countdown && [.countDown, .listen].contains($1.work) && $1.sleptTooLong
+                && $2 == .stayOut
+        }
     ),
 ]
 
@@ -81,8 +84,8 @@ struct Duty {
     private(set) var hadStoppedItself = false
     /// 「停止」 ended listening by hand in a call that no look had shown, and none has shown since.
     private(set) var stoppedUnseen = false
-    /// Seconds that the Mac slept since a look last showed a call.
-    private(set) var asleep = 0.0
+    /// With the time asleep, which CallCue counts as well, no look has shown a call for 30 seconds.
+    var sleptTooLong: Bool { asleep > 0 && mac.now - lastSeen + asleep > 29.99 }
     /// Listening has just begun, more than a minute after it last ended.
     var beganLate: Bool { mac.now - since < 0.15 && since - stoppedAt > 60.01 }
 
@@ -97,6 +100,8 @@ struct Duty {
     private var lastNotQuiet = -Double.infinity
     /// When a look last showed a call, or when the user started to listen by hand.
     private var lastSeen = -Double.infinity
+    /// Seconds that the Mac slept since then.
+    private var asleep = 0.0
 
     mutating func looked(at time: Double, _ signs: Signs) {
         isBack = self.signs == .unreadable && signs != .unreadable

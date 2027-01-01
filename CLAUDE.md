@@ -2,21 +2,40 @@
 
 講完 LINE 電話後，建議把約定加入行事曆的個人工具。範圍、規則和階段以 [README.md](README.md) 為準。
 
-## 目前階段
+## 階段
 
-**階段 1：測收音，進行中。** 專案重整後，簽章的 App 用合成語音測過，收得到聲音也能轉成文字，但會有錯字。麥克風、通話中換耳機和真實 LINE 通話都還沒實測。README 的完成條件達到後，先回報結果，等維護者同意再進下一階段。階段改變時，同步更新這一節和 README 的「Status」。
+做到哪裡，看 [README.md](README.md) 的「Status」。「Three stages」的完成條件達到後，先回報結果，等維護者同意再進下一階段，並更新「Status」。
 
 AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱私、花錢、很難回頭的步驟，才問維護者。
 
 ## 每次工作的流程
 
-1. 讀相關文件：程式放哪裡看 [docs/architecture.md](docs/architecture.md)，Swift 寫法看 [docs/engineering.md](docs/engineering.md)，決定的原因看 [docs/adr/](docs/adr/)，審查 pull request 看 [REVIEW.md](REVIEW.md)。踩到新的坑，當下就補進 engineering.md。
+1. 照[下面的表](#改什麼就讀什麼)讀文件。踩到新的坑，當下就補進那一份。哪一條已經有工具會檢查，就拿掉；別人可能會改回去的，留下原因。
 2. 改之前看 [docs/known-problems.md](docs/known-problems.md) 有沒有相關的。修好就刪掉那一行；發現小問題就加一行，不要只寫在回報裡。
 3. 做最小的修改。
 4. 跑 `./scripts/check.sh`，全部通過才算完成。
 5. 打開 App，跑過改到的流程。一般用沒簽章的（`./scripts/try-app.sh`），改到收音或權限才打包簽章的。
 6. 開 pull request 時，說明裡留一行寫跑了哪些工具、交出去之前哪個紅過，例如 `Tools: check.sh (red: format), try-app.sh`。GitHub 上的檢查變綠燈才算完成，可以用 `./scripts/wait-for-check.py` 等（通常 2 分鐘），排不到機器時它會重跑。紅燈就看那次執行的 log，修好再 push。
 7. 用白話繁體中文回報：改了什麼、測了什麼、什麼還沒測、自己決定了什麼、哪些原因是猜的。
+
+## 改什麼就讀什麼
+
+寫或審查程式和腳本，都先讀 [docs/engineering.md](docs/engineering.md)，再照這張表。沒列到的，例如 `scripts/` 和 `.github/`，不用再讀別的規則。ADR 在 [docs/adr/](docs/adr/)。
+
+| 要改的 | 另外讀 |
+|---|---|
+| 使用者會看到的行為，不管在哪裡 | [README.md](README.md) 的規則和範圍 |
+| 通話偵測、收音、語音辨識：`Apps/Mac/Listening/`，`CallCueCore` 的 `CallTracker`、`CallTranscript`、`CaptureRecovery`、`PauseSplit`、`RateCheck`、`SignalWatch`、`SoundTimeline`、`StampCheck`、`Transcript` | [docs/listening.md](docs/listening.md)、ADR-0003。換收音的方式再加 ADR-0001 |
+| 找約定、日期和時間：`Apps/Mac/PlanDetection/`，`CallCueCore` 的 `Plan*`、`Spoken*`、`DayContext`、`MisheardWords`、`Transcript` | [docs/plan-detection.md](docs/plan-detection.md)、ADR-0002、ADR-0004 |
+| 摘要：`Apps/Mac/LinePicking/`、`Apps/Mac/Summary/`、`SummaryView`、`KeyLines` | [docs/call-summary.md](docs/call-summary.md)、ADR-0003、ADR-0007 |
+| 怎麼問本地模型、怎麼顯示它的錯誤：`Apps/Mac/LocalModel/` | [docs/plan-detection.md](docs/plan-detection.md#問本地模型) 的「問本地模型」 |
+| 建議和待處理清單：`Apps/Mac/Suggestions/`、`SuggestionCard`、`MainView` 裡的清單、`PendingList` | ADR-0002、ADR-0003、ADR-0005 |
+| 行事曆：`Apps/Mac/Calendar/`，和 `Apps/Mac/Support/Info.plist` 裡的行事曆權限 | ADR-0003、ADR-0005 |
+| 其他畫面和按鈕：`Apps/Mac/UI/`、`Apps/Mac/App/` | ADR-0003。聽不到、聽不懂的提示再加 [docs/listening.md](docs/listening.md) |
+| 動態島 | ADR-0006 |
+| `experiments/` 的工具，改或用都算 | 那個資料夾的 README.md。改 `call-flow` 再加 ADR-0003 |
+| 新增或搬動檔案，或讓一個資料夾用到另一個 | [docs/architecture.md](docs/architecture.md)。`CallCueCore` 的新檔案和新的資料夾，也要加進這張表 |
+| 審查 pull request | [REVIEW.md](REVIEW.md) |
 
 ## 開發
 
@@ -30,7 +49,6 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 
 ## 用 ADR 做決定
 
-- 動到收音方式、隱私、行事曆權限、日期計算或動態島之前，先讀 [docs/adr/](docs/adr/) 裡相關的那份。
 - 要做的事跟某份 ADR 衝突時，先告訴維護者是哪一份、為什麼，由維護者決定。
 - 同時符合三項才寫新的 ADR：很難回頭、沒有背景的人會覺得奇怪、真的有其他選擇。編號接續最大號，一到三句就夠。
 - 推翻舊決定時，新增一份 ADR，並把舊的標成 `status: superseded by ADR-NNNN`，內容保留。
@@ -38,7 +56,7 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 
 ## 不能破的規則
 
-- 錄音和逐字稿只留在記憶體。log、測試資料、commit 和對外請求都只用合成或虛構的對話。
+- 錄音、逐字稿和摘要只留在記憶體。log、測試資料、commit 和對外請求都只用合成或虛構的對話。
 - 使用者按下「加入」，才寫入行事曆。
 - 需要付費或對外傳資料時，先問維護者。
 - 這個 repo 的所有內容都是寫給公開讀者看的：不放維護者的個人資訊、本機路徑或只有內部的人才懂的背景。

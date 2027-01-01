@@ -216,7 +216,7 @@ final class Replay {
         takeLooks()
         tellNews()
         // `duty` knows only what CallCue saw, so it would wait together with one that is not looking.
-        if mac.isReadable, PretendClock.now - lastLook > 1.05 {
+        if PretendClock.now - lastLook > 1.05 {
             breaks(
                 "It has not looked for a call for more than a second.",
                 duty.work == .wait ? .countdown : .hangUp)
@@ -260,10 +260,10 @@ final class Replay {
             breaks("There are words under the wrong speaker.", .transcript)
         }
         let order = lines.flatMap(\.words)
-        if order != order.sorted() {
+        let words = Set(order)
+        if order != words.sorted() {
             breaks("There are words twice, or not in the order they were spoken.", .transcript)
         }
-        let words = Set(order)
         let gone = shown.subtracting(words)
         if !gone.isEmpty { tell("\(Self.text(of: gone)) go") }
         shown = words

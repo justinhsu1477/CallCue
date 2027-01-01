@@ -9,27 +9,32 @@ import PretendClock
 PretendClock.start()
 
 let arguments = CommandLine.arguments
-/// A name on a line of its own, then the steps, indented.
-var stories: [(name: String, steps: String)] = []
-for line in try! String(contentsOfFile: arguments[1], encoding: .utf8).split(separator: "\n")
-where line.first != "#" {
-    if line.first!.isWhitespace, !stories.isEmpty {
-        stories[stories.count - 1].steps += line + "\n"
-    } else {
-        stories.append((String(line), ""))
-    }
-}
 /// A story that is not played would count as one without a problem.
 func refuse(_ problem: String) -> Never {
     FileHandle.standardError.write(Data("\(arguments[1]): \(problem)\n".utf8))
     exit(1)
 }
+/// A name on a line of its own, then the steps, indented.
+var stories: [(name: String, steps: String)] = []
+for line in try! String(contentsOfFile: arguments[1], encoding: .utf8).split(separator: "\n")
+where line.first != "#" {
+    if !line.first!.isWhitespace {
+        stories.append((String(line), ""))
+    } else if stories.isEmpty {
+        refuse("it begins with steps, not with a name")
+    } else {
+        stories[stories.count - 1].steps += line + "\n"
+    }
+}
 let names = stories.map(\.name)
 if names.isEmpty { refuse("there is no story") }
+// Each replay writes a file of its name, and the disk of a Mac does not tell capitals apart.
+let taken = (names + pictureNames).map { $0.lowercased() }
 for (name, steps) in stories {
     if steps.isEmpty { refuse("\"\(name)\" has no steps") }
-    if (names + pictureNames).count(where: { $0 == name }) > 1 {
-        refuse("\"\(name)\" is there twice")
+    if taken.count(where: { $0 == name.lowercased() }) > 1 { refuse("\"\(name)\" is there twice") }
+    if name.lowercased().wholeMatch(of: /random \d+/) != nil {
+        refuse("\"\(name)\" is the name of a random call")
     }
 }
 let wanted = arguments[2]

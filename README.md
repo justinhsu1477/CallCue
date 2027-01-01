@@ -25,7 +25,7 @@ Badminton · Wed 12/30 18:30
 4. Nothing reaches your calendar until you click "Add". Suggestions you haven't handled stay in a menu bar list until the date of the plan has passed.
 5. Click "Summary" after a call to see only the lines that matter, in the words that were said, picked by the model on your Mac, together with the answers, refusals and days that belong to them. It can miss some.
 
-Listening, plan detection and the summary all run on the Mac. Audio, the transcript and the summary are never saved. The transcript stays in memory, so that you can ask for a summary later, until CallCue starts listening to the next call or you clear it or quit. A call that begins within a minute keeps the earlier words, because it may be the same call after an interruption.
+Listening, plan detection and the summary all run on the Mac. Audio, the transcript and the summary are never saved. The transcript stays in memory, so that you can ask for a summary later, until CallCue starts listening to the next call or you clear it or quit. A call that begins within a minute keeps the earlier words, because it may be the same call after an interruption. [ADR-0003](docs/adr/0003-keep-no-recordings-or-transcripts.md) has every rule about listening and the words (in Traditional Chinese).
 
 ## Rules for the first version
 
@@ -92,7 +92,8 @@ Everything except this README is written in Traditional Chinese.
 - [docs/working-with-ai.md](docs/working-with-ai.md): how to request, review and accept work done by AI agents
 - [REVIEW.md](REVIEW.md): what blocks a pull request, and the tools for a review
 - [docs/known-problems.md](docs/known-problems.md): known problems that are not fixed yet, and how to see each one
-- [docs/engineering.md](docs/engineering.md): engineering rules for the Swift code, with sources
+- [docs/engineering.md](docs/engineering.md): engineering rules for every change, with sources
+- [docs/listening.md](docs/listening.md), [docs/plan-detection.md](docs/plan-detection.md), [docs/call-summary.md](docs/call-summary.md): the rules for listening, for finding plans and for the summary
 - [docs/research/platform-limits.md](docs/research/platform-limits.md): platform limits, similar products, and what hasn't been tested yet
 - [experiments/plan-detection/](experiments/plan-detection/): scores plan detection on invented calls with the real on-device model, and checks the date and time rules without it
 - [experiments/key-lines/](experiments/key-lines/): scores the summary in the same way
