@@ -28,8 +28,9 @@ public struct CallTracker: Sendable {
         case callDetected
         case listeningStarted
         case callEnded(wasListening: Bool)
-        /// Nothing has shown for too long that the call is still going on. It now counts as skipped.
-        case callLost
+        /// Nothing has shown for too long that a call is going on. It now counts as skipped. After
+        /// listening by hand it does not, so that the next call is detected as usual.
+        case callLost(wasManual: Bool)
     }
 
     public private(set) var phase: Phase = .idle
@@ -39,13 +40,15 @@ public struct CallTracker: Sendable {
     private let unknownLimit: Duration
     /// When a check last saw activity or could not tell.
     private var lastActive: Duration = .zero
-    /// When a check last saw activity.
+    /// When a check last saw activity, or when the user started listening by hand.
     private var lastSeen: Duration = .zero
     private var lastCheckFailed = false
     /// Whether the last check saw activity or could not tell.
     private var mayBeInCall = false
     /// Set while skipping a call that detection has not seen for itself.
     private var isUnconfirmed = false
+    /// Set while the user listens by hand, so that detection only watches for the end of the call.
+    private var isManual = false
 
     public init(
         countdown: Duration = .seconds(3), endGrace: Duration = .seconds(2),
@@ -69,8 +72,8 @@ public struct CallTracker: Sendable {
         lastCheckFailed = false
 
         if phase == .idle {
-            guard activity.usesMicrophone else { return nil }
-            phase = .countdown(startedAt: now)
+            guard activity.usesMicrophone else { return endManual(now: now) }
+            phase = isManual ? .skipped : .countdown(startedAt: now)
             return .callDetected
         }
 
@@ -81,6 +84,7 @@ public struct CallTracker: Sendable {
                 isUnconfirmed = false
                 return nil
             }
+            isManual = false
             return .callEnded(wasListening: wasListening)
         }
 
@@ -102,14 +106,31 @@ public struct CallTracker: Sendable {
         switch phase {
         case .countdown, .listening:
             phase = .skipped
-            return .callLost
-        case .idle, .skipped: return nil
+            return .callLost(wasManual: false)
+        case .idle, .skipped: return endManual(now: now)
         }
+    }
+
+    /// Ends listening by hand once no call has shown for too long.
+    private mutating func endManual(now: Duration) -> Event? {
+        guard isManual, now - lastSeen >= unknownLimit else { return nil }
+        isManual = false
+        phase = .idle
+        return .callLost(wasManual: true)
+    }
+
+    /// Leaves the current call, or the next one, to the user who listens by hand.
+    public mutating func startManually(now: Duration) {
+        isManual = true
+        lastSeen = now
+        // Otherwise a countdown with failing checks would start over and miss the end of the call.
+        skipCurrentCall()
     }
 
     /// Keeps CallCue out after the user stopped listening by hand, until any call has ended. Unlike
     /// `skipCurrentCall()` it also covers a call that detection has missed so far.
     public mutating func skipAfterManualStop() {
+        isManual = false
         if phase == .idle {
             guard mayBeInCall else { return }
             isUnconfirmed = true

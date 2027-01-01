@@ -5,7 +5,7 @@ import OSLog
 /// Why listening ended.
 enum StopReason: String {
     case callEnded = "call ended"
-    case callUnconfirmed = "call state unknown for too long"
+    case callUnconfirmed = "no sign of a call for too long"
     case declined = "declined by the user"
     case stoppedByUser = "stopped by the user"
 }
