@@ -28,7 +28,7 @@ final class CallMonitor {
     private let clock = ContinuousClock()
     private let startedAt = ContinuousClock.now
     private var tracker = CallTracker()
-    /// Set when listening ended without a hang-up, until one is seen or a call is detected.
+    /// Set by 「停止」 and when CallCue gives up, until a hang-up is seen or a call is detected.
     private var stoppedCurrentCall = false
 
     init(source: CallSource) {
@@ -141,7 +141,7 @@ final class CallMonitor {
             logger.error("No sign of a call for too long")
             stopReason =
                 wasManual
-                ? "30 秒都看不到 LINE 在通話，所以停止聽了。已經聽到的文字會留著。還在通話的話，請再按一次「手動開始」。"
+                ? "30 秒都看不到 LINE 在通話，所以停止聽了。有聽到的文字會留著。還在通話的話，請再按一次「手動開始」。"
                 : "太久無法確認通話是不是還在，所以不再聽這通。"
             // A call lost during its countdown has no words to go on from.
             stoppedCurrentCall = session.isListening

@@ -28,7 +28,7 @@
 - **「成功」不代表有聲音。** 沒有系統錄音權限時不會報錯，只會收到無聲。所以要量音量，一直無聲就提示使用者檢查權限。（經驗談：[1](https://github.com/jluster96/vibescribe/issues/25)、[2](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
 - **聚合裝置要有真正的輸出裝置當主裝置**，只放 tap 會收到無聲。（[經驗談](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
 - **一直無聲也可能只是對方還沒講話。** 系統只回報輸出有沒有在執行，不會說裡面是不是無聲，所以提示只說「如果對方已經在講話」才檢查權限。LINE 通話中的輸出狀態還沒實測。
-- **讀不到狀態不等於沒在通話，但也不能一直聽下去。** 只有認得的 LINE 程式讀取失敗才算「不知道」；已經從系統清單消失的，和從沒認出是 LINE 的，都跳過。超過 30 秒沒看到通話還在，就關掉收音、保留文字，等這通結束才會再自動聽。手動開始的也是 30 秒，從按下去開始算：讀得到但沒在通話也算沒看到，只有聲音（靜音加入的通話或響鈴）算看到。停了之後照常偵測下一通。（規則用假裝置測過；程式結束後立刻從清單消失是實測）
+- **讀不到狀態不等於沒在通話，但也不能一直聽下去。** 只有認得的 LINE 程式讀取失敗才算「不知道」；已經從系統清單消失的，和從沒認出是 LINE 的，都跳過。超過 30 秒沒看到通話還在，就關掉收音、保留文字，等這通結束才會再自動聽。手動開始的也是 30 秒，從按下去開始算：讀得到但沒在通話也算沒看到，只有聲音（靜音加入的通話或響鈴）算看到。停了之後照常偵測下一通。（規則用假裝置測過，讀不到狀態和 30 秒可以用 [experiments/call-flow](../experiments/call-flow/) 再看一次；程式結束後立刻從清單消失是實測）
 - **自己建的聚合裝置也會被列成輸入裝置。** 沒接麥克風時，系統會把它當成預設麥克風，`AVAudioEngine` 接著直接當掉。開麥克風前先排除它。沒裝過 tap 時，收尾也不要碰 `inputNode`。（實測當掉的是開麥克風；收尾是照同樣原因預防）
 - **交給音訊框架的回呼，要在 `@MainActor` 以外的地方建立**，否則在音訊執行緒執行時會當掉。
 - **macOS 27 起 `installTap` 已淘汰**，改用 `installAudioTap`。它會丟出錯誤，回呼收到的是唯讀的緩衝區。（只用記憶體裡的資料確認過複製結果相同，還沒用真的麥克風實測）
@@ -41,7 +41,7 @@
 - **有聲音不代表聽得懂。** `SignalWatch` 看到大約 20 秒像說話的聲音卻沒有任何文字，就提示使用者。（用合成的雜音實測）
 - **`mach_absolute_time` 在 Mac 睡眠時會停。** 它適合對齊聲音，但要算「隔了多久」就用 `ContinuousClock`。
 - **收尾要成對**：停止、移除回呼、銷毀聚合裝置、銷毀 tap，中途失敗也一樣要收。[Apple](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
-- **換裝置時收音會停，但不會報錯。** `AVAudioEngine` 在取樣率或聲道改變時會自己停下（標頭檔寫明），聚合裝置則綁著開始時的輸出裝置。所以每半秒檢查一次預設裝置，也看聲音有沒有持續送來；變了就關掉重開，間隔逐次拉長到 4 秒，避免一直快速重開。（規則用假裝置測過，真的耳機還沒實測）
+- **換裝置時收音會停，但不會報錯。** `AVAudioEngine` 在取樣率或聲道改變時會自己停下（標頭檔寫明），聚合裝置則綁著開始時的輸出裝置。所以每半秒檢查一次預設裝置，也看聲音有沒有持續送來；變了就關掉重開，間隔逐次拉長到 4 秒，避免一直快速重開。（規則用假裝置測過，換預設裝置可以用 [experiments/call-flow](../experiments/call-flow/) 再看一次；真的耳機還沒實測）
 - **`kAudioAggregateDeviceTapAutoStartKey` 設成 false。** 設成 true 時，要等 App 發出第一個聲音才開始送資料（標頭檔寫明），分不出是對方安靜還是裝置壞了。（設成 false 後用合成語音確認收得到聲音）
 - 要處理的情況：沒有麥克風、中途換耳機、LINE 中途關閉、使用者拒絕權限。
 
@@ -156,7 +156,7 @@
 
 ## 隱私
 
-- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`/usr/bin/log show --last 1h --predicate 'subsystem == "CallCue"'`。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
+- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`/usr/bin/log show --last 1h --predicate 'subsystem == "CallCue" && process == "CallCue"'`，沒寫 `process` 就會混進模擬通話的紀錄。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
 
 - **複製到剪貼簿時，用 `prepareForNewContents(with: .currentHostOnly)`**，否則文字會傳到使用者的其他裝置。這個限制沒有公開的方法可以讀回來，但系統會記下 `MakeGenerationLocalOnly`，用 `/usr/bin/log show --info` 看得到。（實測；沒有用第二台裝置試）
 - **在 zsh 腳本或 `zsh -c` 裡看紀錄，要寫 `/usr/bin/log`。** 只寫 `log` 會變成 zsh 自己的指令，只得到 `too many arguments`。一般的終端機視窗沒有這個問題。（實測）

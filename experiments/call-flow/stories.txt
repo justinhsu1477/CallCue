@@ -1,0 +1,67 @@
+# One story: its name, then what happens, each with the seconds until the next thing.
+# The promises in Sources/Replay/Promises.swift are checked ten times a second in all of them.
+
+the Mac sleeps between two calls
+    call 12, hang up 5, Mac asleep 600, call 12
+the Mac sleeps for five seconds in a call, and then while listening by hand
+    call 9, Mac asleep 5, state lost 1, state back 3, hang up 5, 手動開始 9, Mac asleep 5, state lost 1, state back 9
+the Mac sleeps during the call, and then the state cannot be read for a moment
+    call 9, Mac asleep 600, state lost 1, state back 9
+by hand: stopped in a call that never showed, and started again over a minute later
+    手動開始 9, 停止 65, 手動開始 5
+a call, hung up, and the next one soon after
+    call 12, hang up 8, call 10
+the next call over a minute later
+    call 12, hang up 65, call 12
+stopped during the call, and started again over a minute later
+    call 9, 停止 70, 手動開始 6, hang up 5
+said no during the countdown, with words of the call before
+    call 12, hang up 5, call 1.5, 這通不要 12
+said no while listening
+    call 9, 這通不要 2, 刪除文字 10, hang up 5, call 8
+asked before deleting, and kept listening
+    call 9, 這通不要 2, 繼續聽 6, 這通不要 1, hang up 5
+started by hand before the call, stopped during it
+    手動開始 2, call 9, 停止 12
+deleted the words in the middle of a sentence
+    call 9.3, 清除文字 2.1, 清除文字 9
+CallCue gave up on a call, started by hand over a minute later
+    call 9, state lost 33, state back 65, 手動開始 6
+CallCue gave up on a call, its end was seen, then started by hand over a minute later
+    call 9, state lost 33, hang up, state back 65, 手動開始 6
+hung up and dialled again at once
+    call 9, hang up 1, call 9
+the state cannot be read during the countdown
+    call 1.2, state lost 1.2, state back 9
+the state cannot be read during the countdown, and then the user is muted
+    call 1.2, state lost 1.2, mute, state back 9, unmute 9
+said no, then LINE cannot be read for a moment
+    call 4.5, 這通不要, 刪除文字, call process lost 2.6, state back 9
+another headset during the call
+    call 9, another headset 12, hang up 5
+the self-test never opens the microphone
+    self-test, 手動開始 9
+by hand: the state cannot be read after the click, and the hang-up is missed
+    call 1, 這通不要 1, 手動開始 8, state lost 4, hang up 32, state back 5
+by hand: the state comes and goes every second, and the hang-up is missed
+    call 1, 這通不要 1, 手動開始 8, hang up, state comes and goes 36
+by hand: LINE only rings and nobody answers
+    手動開始 5, ring 25, hang up 40
+by hand: two minutes in a call that is seen
+    手動開始 20, call 40, mute 40, unmute 10, hang up 4
+by hand: a call that was joined muted
+    call, mute 2, 手動開始 70, unmute 10, hang up 4
+by hand: ten seconds without a state in the middle of a call
+    call 1, 這通不要, 手動開始 15, state lost 10, state back 30, call process lost 10, state back 10, hang up 4
+by hand: stopped by itself, and started again two minutes later
+    手動開始 150, 手動開始 150, 手動開始 5
+by hand: stopped by itself, then a call soon after
+    手動開始 50, call 12, hang up 4
+by hand: stopped by itself, then a call two minutes later
+    手動開始 150, call 1.5, 這通不要 5, hang up 5, call 12
+by hand: stopped by itself, then the same call shows again over a minute later
+    call 1, 這通不要, 手動開始 8, state lost 100, state back 1, 這通不要, 手動開始 6
+by hand: after the user had stopped listening while the state could not be read
+    state lost 1, 手動開始 5, 停止 3, 手動開始 3, state back 40, call 12
+by hand: the Mac sleeps, and then the state cannot be read for a moment
+    call 1, 這通不要, 手動開始 9, Mac asleep 600, state lost 1, state back 9
