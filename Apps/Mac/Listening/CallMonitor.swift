@@ -28,9 +28,7 @@ final class CallMonitor {
     private let clock = ContinuousClock()
     private let startedAt = ContinuousClock.now
     private var tracker = CallTracker()
-    /// Set while the user is listening by hand, so call detection does not start or restart it.
-    private var isManual = false
-    /// Stays set after that call, until the next one is detected.
+    /// Set when listening ended without a hang-up, until one is seen or a call is detected.
     private var stoppedCurrentCall = false
 
     init(source: CallSource) {
@@ -68,9 +66,6 @@ final class CallMonitor {
         let wasIdle = phase == .idle
         do {
             let event = tracker.update(try processes.activity(), now: now)
-            // The user is in charge of this call. Skipping it keeps detection from starting again
-            // after a manual stop, while its end is still noticed.
-            if isManual { tracker.skipCurrentCall() }
             phase = tracker.phase
             if problem != nil { logger.notice("Calls can be detected again") }
             problem = nil
@@ -116,11 +111,10 @@ final class CallMonitor {
 
     func startManually() {
         logger.notice("Started by the user")
-        isManual = true
+        // Also when it had stopped by itself and no call has been detected since.
+        let inSameCall = isStopped || stoppedCurrentCall && stopReason != nil
         stopReason = nil
-        let inSameCall = isStopped
-        // Otherwise a countdown with failing checks would start over and miss the end of the call.
-        tracker.skipCurrentCall()
+        tracker.startManually(now: clock.now - startedAt)
         phase = tracker.phase
         session.start(inSameCall: inSameCall)
     }
@@ -131,7 +125,6 @@ final class CallMonitor {
         checkForCall()
         tracker.skipAfterManualStop()
         phase = tracker.phase
-        isManual = false
         stoppedCurrentCall = true
         session.stop(because: .stoppedByUser)
     }
@@ -144,16 +137,19 @@ final class CallMonitor {
             stopReason = nil
         case .listeningStarted:
             session.start()
-        case .callLost:
-            logger.error("Call state unknown for too long")
-            stopReason = "太久無法確認通話是不是還在，所以不再聽這通。"
+        case .callLost(let wasManual):
+            logger.error("No sign of a call for too long")
+            stopReason =
+                wasManual
+                ? "30 秒都看不到 LINE 在通話，所以停止聽了。已經聽到的文字會留著。還在通話的話，請再按一次「手動開始」。"
+                : "太久無法確認通話是不是還在，所以不再聽這通。"
             // A call lost during its countdown has no words to go on from.
             stoppedCurrentCall = session.isListening
             session.stop(because: .callUnconfirmed)
         case .callEnded(let wasListening):
             logger.notice("Call ended, was listening: \(wasListening)")
+            stoppedCurrentCall = false
             // Also ends manual listening, so the microphone does not stay on after a call.
-            isManual = false
             session.stop(because: .callEnded)
         }
     }
