@@ -11,16 +11,30 @@ PretendClock.start()
 let arguments = CommandLine.arguments
 /// A name on a line of its own, then the steps, indented.
 var stories: [(name: String, steps: String)] = []
-for line in try! String(contentsOfFile: arguments[1], encoding: .utf8).split(separator: "\n") {
-    if line.first == " " {
+for line in try! String(contentsOfFile: arguments[1], encoding: .utf8).split(separator: "\n")
+where line.first != "#" {
+    if line.first!.isWhitespace, !stories.isEmpty {
         stories[stories.count - 1].steps += line + "\n"
-    } else if line.first != "#" {
+    } else {
         stories.append((String(line), ""))
+    }
+}
+/// A story that is not played would count as one without a problem.
+func refuse(_ problem: String) -> Never {
+    FileHandle.standardError.write(Data("\(arguments[1]): \(problem)\n".utf8))
+    exit(1)
+}
+let names = stories.map(\.name)
+if names.isEmpty { refuse("there is no story") }
+for (name, steps) in stories {
+    if steps.isEmpty { refuse("\"\(name)\" has no steps") }
+    if (names + pictureNames).count(where: { $0 == name }) > 1 {
+        refuse("\"\(name)\" is there twice")
     }
 }
 let wanted = arguments[2]
 if wanted == "list" {
-    for name in arguments.contains("pictures") ? pictureNames : stories.map(\.name) { print(name) }
+    for name in arguments.contains("pictures") ? pictureNames : names { print(name) }
     exit(0)
 }
 

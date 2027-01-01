@@ -52,14 +52,15 @@ let mac = PretendMac()
 
 /// One word every 0.3 seconds, ten in a row, then a pause and the other person's turn. Its number
 /// says when it was spoken.
-struct Word: Hashable {
+struct Word: Hashable, Comparable {
     let number: Int
     var start: Double { Double(number) * 0.3 }
+    var speaker: Speaker { (number / 14).isMultiple(of: 2) ? .other : .user }
 
+    static func < (a: Word, b: Word) -> Bool { a.number < b.number }
     static func spoken(by speaker: Speaker, inChunk chunk: Int) -> Word? {
         let word = Word(number: chunk / 3)
-        let isTheirTurn = (word.number / 14).isMultiple(of: 2) == (speaker == .other)
-        return isTheirTurn && word.number % 14 < 10 ? word : nil
+        return word.speaker == speaker && word.number % 14 < 10 ? word : nil
     }
     static func all(in text: String) -> [Word] {
         text.split(whereSeparator: { "<>".contains($0) }).compactMap { Int($0).map(Word.init) }

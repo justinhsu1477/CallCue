@@ -33,7 +33,7 @@ struct Step {
     /// Reads "call 12, hang up 5, call 1.5, 這通不要 12".
     static func all(in text: String) -> [Step] {
         text.split { $0 == "," || $0.isNewline }.map { part in
-            var words = part.split(separator: " ")
+            var words = part.split(whereSeparator: \.isWhitespace)
             let seconds = words.last.flatMap { Double($0) }
             if seconds != nil { words.removeLast() }
             guard let event = Event(rawValue: words.joined(separator: " ")) else {
@@ -60,6 +60,8 @@ final class Replay {
     private var told: [String] = []
     /// When a side may last have been lost for a good reason.
     private var lastTrouble = 0.0
+    /// When CallCue last looked for a call. Time asleep does not count.
+    private var lastLook = 0.0
     private let sides: Set<Speaker>
     private let checksWords: Bool
 
@@ -177,6 +179,7 @@ final class Replay {
     // MARK: What has to be true
 
     private func takeLooks() {
+        if !mac.looks.isEmpty { lastLook = PretendClock.now }
         for look in mac.looks { duty.looked(at: look.time, look.signs) }
         mac.looks = []
     }
@@ -212,6 +215,12 @@ final class Replay {
     private func check() {
         takeLooks()
         tellNews()
+        // `duty` knows only what CallCue saw, so it would wait together with one that is not looking.
+        if mac.isReadable, PretendClock.now - lastLook > 1.05 {
+            breaks(
+                "It has not looked for a call for more than a second.",
+                duty.work == .wait ? .countdown : .hangUp)
+        }
         if work != duty.work {
             breaks("What it does is to \(work.rawValue).")
             duty.follow(work, at: mac.now)
@@ -241,9 +250,20 @@ final class Replay {
     }
 
     private func checkWords() {
-        let transcripts = monitor.session.transcript.parts.map(\.transcript)
-        let lines = transcripts.flatMap { $0.lines.map(\.text) + Array($0.inProgress.values) }
-        let words = Set(lines.flatMap(Word.all))
+        // In the order of the page, with the unfinished sentence after the others.
+        let lines = monitor.session.transcript.parts.map(\.transcript).flatMap { part in
+            part.lines.map { (speaker: $0.speaker, words: Word.all(in: $0.text)) }
+                + part.inProgress.map { (speaker: $0, words: Word.all(in: $1)) }
+                .sorted { $0.words.lexicographicallyPrecedes($1.words) }
+        }
+        if lines.contains(where: { line in line.words.contains { $0.speaker != line.speaker } }) {
+            breaks("There are words under the wrong speaker.", .transcript)
+        }
+        let order = lines.flatMap(\.words)
+        if order != order.sorted() {
+            breaks("There are words twice, or not in the order they were spoken.", .transcript)
+        }
+        let words = Set(order)
         let gone = shown.subtracting(words)
         if !gone.isEmpty { tell("\(Self.text(of: gone)) go") }
         shown = words

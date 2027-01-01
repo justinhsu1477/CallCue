@@ -19,6 +19,7 @@ enum Promise: String {
         README.md: "The transcript stays in memory … until CallCue starts listening to the next call \
         or you clear it or quit."
         """
+    case transcript = "GLOSSARY.md：「一次通話轉成的文字，分得出哪句是使用者說的、哪句是對方說的」"
     case selfTest = "CLAUDE.md：「它只接受 `afplay`，也不會開麥克風」"
 }
 
@@ -35,11 +36,19 @@ enum Promise: String {
     ),
     (
         "同一通前半段的文字不見了",
-        { $0 == .wordsStay && $1.hadStoppedItself && mac.now - $1.since < 0.15 && $2 == .listen }
+        { $0 == .wordsStay && $1.hadStoppedItself && $1.beganLate && $2 == .listen }
+    ),
+    (
+        "前面的文字不見了",
+        { $0 == .wordsStay && $1.stoppedUnseen && $1.beganLate && $2 == .listen }
     ),
     (
         "Mac 睡醒後，手動開始的馬上就停了",
-        { $0 == .byHand && $1.work == .listen && $1.hasSlept && $2 == .wait }
+        { $0 == .byHand && $1.work == .listen && $1.asleep > 30 && $2 == .wait }
+    ),
+    (
+        "Mac 睡醒後就不再聽這通，要等它結束",
+        { $0 == .countdown && $1.work == .listen && $1.asleep > 30 && $2 == .stayOut }
     ),
 ]
 
@@ -70,7 +79,12 @@ struct Duty {
     private(set) var stoppedItself = false
     /// That was so when this call showed. It may be the same one.
     private(set) var hadStoppedItself = false
-    private(set) var hasSlept = false
+    /// 「停止」 ended listening by hand in a call that no look had shown, and none has shown since.
+    private(set) var stoppedUnseen = false
+    /// Seconds that the Mac slept since a look last showed a call.
+    private(set) var asleep = 0.0
+    /// Listening has just begun, more than a minute after it last ended.
+    var beganLate: Bool { mac.now - since < 0.15 && since - stoppedAt > 60.01 }
 
     private var isInCall = false
     /// No look has shown that call. CallCue only stays out of it in case there is one.
@@ -90,16 +104,16 @@ struct Duty {
         switch signs {
         case .unreadable: lastNotQuiet = time
         case .quiet:
-            // ADR-0003 allows one exception, and the same holds for a call that CallCue stays out of:
-            // 「CallCue 正在聽時，掛斷後大約兩秒內又接上另一通，或另一通已經在響鈴，會當成同一通繼續聽」
+            // Two rows of docs/known-problems.md, as ADR-0003 says: 「新的一通沒有倒數就開始聽，視窗也沒有到最前面」
+            // and 「新的一通沒有倒數，也沒有在聽」.
             // A countdown starts over after LINE could not be read, so there nothing goes on.
             if time - lastNotQuiet > 1.99 || isBack && work == .countDown { hangUpShowed(at: time) }
         case .sound, .microphone:
-            (lastNotQuiet, lastSeen, hasSlept, isGuess) = (time, time, false, false)
+            (lastNotQuiet, lastSeen, asleep, isGuess) = (time, time, 0, false)
             if signs == .microphone, !isInCall {
                 callShowed(at: time)
             } else if work == .countDown {
-                // It may be another call by now.
+                // It may be another call by now. 「又倒數一次，但視窗沒有再到最前面」 is in known-problems.md.
                 if isBack { countsFrom = time }
                 if time - countsFrom > 2.99 {
                     listen(at: time, because: "nobody had refused the call in time", .countdown)
@@ -119,11 +133,12 @@ struct Duty {
         let because = "the user pressed \(button.rawValue)"
         switch button {
         case .start:
-            (isByHand, lastSeen, hasSlept) = (true, time, false)
+            (isByHand, lastSeen, asleep) = (true, time, 0)
             listen(at: time, because: because, .byHand)
         case .stop:
             isByHand = false
             if !isInCall, signs != .quiet { (isInCall, isGuess) = (true, true) }
+            stoppedUnseen = !isInCall
             turn(to: isInCall ? .stayOut : .wait, at: time, because: because, .stopped)
         case .decline, .delete: turn(to: .stayOut, at: time, because: because, .refused)
         default: break
@@ -134,7 +149,7 @@ struct Duty {
     /// Time asleep is no time in which a call could have shown.
     mutating func slept(_ seconds: Double) {
         lastSeen += seconds
-        hasSlept = true
+        asleep += seconds
     }
 
     /// After a known problem what CallCue does is taken as right, so that the replay can go on.
@@ -146,6 +161,7 @@ struct Duty {
 
     private mutating func callShowed(at time: Double) {
         (isInCall, hadStoppedItself, stoppedItself) = (true, stoppedItself, false)
+        stoppedUnseen = false
         guard !isByHand else { return }
         timesShown += 1
         countsFrom = time
@@ -164,7 +180,7 @@ struct Duty {
 
     private mutating func listen(at time: Double, because: String, _ promise: Promise) {
         // 「偵測到下一通之前再按一次，會當成同一通，文字接在後面。」
-        if !isSameCall, !(isByHand && stoppedItself), time - stoppedAt > 60.01 {
+        if !isSameCall, !(isByHand && stoppedItself), !stoppedUnseen, time - stoppedAt > 60.01 {
             (wordsFrom, wordsWent) = (time, "CallCue began to listen to the next call")
         }
         stoppedItself = false
@@ -174,7 +190,7 @@ struct Duty {
     private mutating func stopItself(at time: Double) {
         turn(to: .wait, at: time, because: "no look had shown a call for 30 seconds", .byHand)
         // A call that shows from now on is a new one to CallCue, also if it is the same.
-        (isByHand, isInCall, stoppedItself) = (false, false, true)
+        (isByHand, isInCall, stoppedItself, stoppedUnseen) = (false, false, true, false)
     }
 
     private mutating func turn(

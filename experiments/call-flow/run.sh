@@ -92,6 +92,7 @@ names=(${(f)"$($replay list)"} "random "{1..40})
 case ${1:-} in
     '') play $work/replays; report $work/replays ;;
     random)
+        (( ${2:-0} > 0 && ${3:-1} > 0 )) || { print "random <n> [<first>]: both numbers start at 1."; exit 2; }
         names=("random "{${3:-1}..$(( ${3:-1} + $2 - 1 ))})
         play $work/replays; report $work/replays ;;
     story) $replay "$2" || { (( $? == 1 )) || print "RED  It crashed, or it hung."; exit 1; } ;;

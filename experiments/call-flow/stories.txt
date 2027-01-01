@@ -1,6 +1,14 @@
 # One story: its name, then what happens, each with the seconds until the next thing.
 # The promises in Sources/Replay/Promises.swift are checked ten times a second in all of them.
 
+the Mac sleeps between two calls
+    call 12, hang up 5, Mac asleep 600, call 12
+the Mac sleeps for five seconds in a call, and then while listening by hand
+    call 9, Mac asleep 5, state lost 1, state back 3, hang up 5, 手動開始 9, Mac asleep 5, state lost 1, state back 9
+the Mac sleeps during the call, and then the state cannot be read for a moment
+    call 9, Mac asleep 600, state lost 1, state back 9
+by hand: stopped in a call that never showed, and started again over a minute later
+    手動開始 9, 停止 65, 手動開始 5
 a call, hung up, and the next one soon after
     call 12, hang up 8, call 10
 the next call over a minute later
