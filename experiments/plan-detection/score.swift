@@ -1,28 +1,6 @@
 import CallCueCore
 import Foundation
 
-/// The file of invented calls. README.md describes the form.
-struct Exam: Decodable {
-    let today: String
-    let calls: [Call]
-
-    struct Call: Decodable {
-        let id: String
-        let today: String?
-        /// Pairs of speaker, "我" or "對方", and words.
-        let lines: [[String]]
-        let plans: [Expected]
-    }
-
-    struct Expected: Decodable {
-        let title: [String]?
-        let notTitle: [String]?
-        let days: [String]
-        let times: [String]
-        let place: [String]?
-    }
-}
-
 /// Answers to both of the detector's questions for one plan, as `--save-answers` writes them.
 struct Answered: Codable {
     let title: String
@@ -63,66 +41,6 @@ struct Answered: Codable {
                 ? .unknown
                 : draft.dayChoices.first { $0.text == day }.map { .day($0) } ?? .cannotTell,
             time: draft.timeChoices.first { $0.readings.contains { $0.text == time } })
-    }
-}
-
-extension PlanDay {
-    var text: String { String(format: "%04d-%02d-%02d", year, month, day) }
-}
-
-extension ClockTime {
-    var text: String { String(format: "%02d:%02d", hour, minute) }
-}
-
-/// A suggestion as the user would see it.
-struct Shown {
-    let title: String
-    let days: Set<String>
-    let times: Set<String>
-    let place: String?
-    let quote: String
-
-    init(_ plan: Plan) {
-        title = plan.title
-        days = Set(plan.days.map(\.text))
-        times = Set((plan.time?.options ?? []).map(\.text))
-        place = plan.place
-        quote = plan.quote
-    }
-
-    var text: String {
-        "\(title) | \(days.list) | \(times.isEmpty ? "all day" : times.list) | "
-            + "\(place ?? "no place") | \(quote)"
-    }
-}
-
-extension Set<String> {
-    var list: String { sorted().joined(separator: " or ") }
-}
-
-/// How the days or the times of one suggestion compare with the call.
-enum Reading: String, CaseIterable {
-    case right
-    case askedThoughClear = "asked although clear"
-    case guessed = "guessed although open"
-    case wrong = "wrong without asking"
-    case badChoices = "asked without offering the right one"
-
-    /// An empty set is an answer too: nobody said a time.
-    init(expected: Set<String>, shown: Set<String>) {
-        let asks = shown.count > 1
-        self =
-            if expected.count > 1 {
-                asks
-                    ? (shown.isSuperset(of: expected) ? .right : .badChoices)
-                    : (shown.isSubset(of: expected) ? .guessed : .wrong)
-            } else if shown == expected {
-                .right
-            } else if asks {
-                shown.isSuperset(of: expected) ? .askedThoughClear : .badChoices
-            } else {
-                .wrong
-            }
     }
 }
 
@@ -287,21 +205,14 @@ struct Scorer {
         var score = Score()
         for call in exam.calls
         where options.only.isEmpty || options.only.contains(where: call.id.hasPrefix) {
-            var transcript = CallCueCore.Transcript()
-            for (index, line) in call.lines.enumerated() {
-                transcript.add(
-                    .init(
-                        speaker: line[0] == "我" ? .user : .other, start: Double(index),
-                        text: line[1]),
-                    isFinal: true)
-            }
-            let today = try day(call.today ?? exam.today)
+            let today = try exam.today(of: call)
             let start = ContinuousClock.now
             var shown: [Shown] = []
             var notes: [String] = []
             do {
                 let given = given.map { $0[call.id] ?? [] }
-                let result = try await PlanDetector().plans(in: transcript, on: today) { whole in
+                let result = try await PlanDetector().plans(in: call.transcript, on: today) {
+                    whole in
                     if let given { return given.compactMap(\.found) }
                     return try await PlanDetector.find(in: whole)
                 } settle: { draft, whole in
@@ -335,11 +246,5 @@ struct Scorer {
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(answers).write(to: URL(filePath: file))
         }
-    }
-
-    private static func day(_ text: String) throws -> PlanDay {
-        PlanDay(
-            try Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day().parse(text),
-            timeZone: .gmt)
     }
 }

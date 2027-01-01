@@ -94,5 +94,5 @@ Everything except this README is written in Traditional Chinese.
 - [docs/known-problems.md](docs/known-problems.md): known problems that are not fixed yet, and how to see each one
 - [docs/engineering.md](docs/engineering.md): engineering rules for the Swift code, with sources
 - [docs/research/platform-limits.md](docs/research/platform-limits.md): platform limits, similar products, and what hasn't been tested yet
-- [experiments/plan-detection/](experiments/plan-detection/): scores plan detection on invented calls with the real on-device model
+- [experiments/plan-detection/](experiments/plan-detection/): scores plan detection on invented calls with the real on-device model, and checks the date and time rules without it
 - [experiments/key-lines/](experiments/key-lines/): scores the summary in the same way

@@ -23,7 +23,7 @@ CallCue/
     CallCueCore/         純邏輯和它的測試，不碰畫面和硬體
   scripts/               check.sh（檢查）、try-app.sh（打開沒簽章的 App）、build-app.sh（打包）、one-build-at-a-time.sh（建置排隊）、wait-for-check.py（等 GitHub 的檢查）、check-private-info.sh（找私人資訊）、hooks/（push 前檢查）
   docs/                  文件
-  experiments/           實驗和準確度的評分，App 不會用到
+  experiments/           實驗、準確度的評分和日期規則的檢查，App 不會用到
 ```
 
 ## 每個資料夾能放什麼

@@ -31,6 +31,7 @@
 | `./scripts/try-app.sh` | 真的畫面和按鈕 | 馬上 |
 | `./scripts/try-app.sh --sample-test` | 內建的範例對話會出現什麼建議和摘要 | 12 秒 |
 | `./experiments/plan-detection/run.sh` | 真的模型從你編的對話找出什麼約定（[用法](experiments/plan-detection/README.md)） | 25 秒，每多一通加 3 秒 |
+| `./experiments/plan-detection/rules.sh` | 日期和時間的規則有沒有把本來對的弄錯，不問模型（[用法](experiments/plan-detection/README.md)） | 7 秒 |
 | `./experiments/key-lines/run.sh` | 你編的對話，摘要會列出哪幾句（[用法](experiments/key-lines/README.md)） | 20 秒，40 句的通話再加 5 秒 |
 | `gh pr checks <編號>` | GitHub 在乾淨的機器上跑 `check.sh` 的結果 | 馬上 |
 
