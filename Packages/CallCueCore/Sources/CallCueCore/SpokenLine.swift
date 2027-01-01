@@ -214,7 +214,7 @@ struct SpokenShift {
             after.wholeMatch(
                 of:
                     /(?:早上|上午|中午|下午|傍晚|晚上)?(?:好不好|可不可以|可以|好了|好嗎|行|怎麼樣|[呢嗎吧啊喔，, ])+/
-            ) != nil || line.text[..<range.lowerBound].contains(/(?:改|換|延|挪|移)[到成]?$/)
+            ) != nil || line.text[..<range.lowerBound].contains(/(?:改|換|延|挪|移|還是)[到成]?$/)
         let hasTime = line.times.contains {
             $0.range.lowerBound >= range.upperBound && $0.range.upperBound <= clause.endIndex
         }

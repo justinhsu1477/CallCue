@@ -137,12 +137,13 @@ public struct PlanDraft: Sendable {
         // The model mixes up two lunches, so the days and times of one are no choice for the other.
         title = SpokenTitle.clean(found.title, in: transcript, today: today)
         reading = PlanReading(
-            lines, range: range, titleWords: Self.words(of: title), isAlone: hasTwin)
+            lines, range: range, titleWords: Self.words(of: title),
+            waitsForEnd: title.contains(/[接載送搭回]|打烊|收攤|關[門店]/), isAlone: hasTwin)
         place = SpokenPlace.clean(
             found.place, title: found.title, in: transcript, today: today)
         lineNumbers = hasTwin ? range.lowerBound + 1...range.upperBound + 1 : nil
         dayChoices = Set(reading.days.map(\.day)).sorted()
-        timeChoices = Self.choices(reading.times)
+        timeChoices = Self.choices(reading.allTimes)
         let unknown =
             /(?:改|換|延|挪|移).{0,4}(?:下+個?(?:禮拜|星期|週|周|月)(?![一二三四五六日天1-6末])|月[初底]|過年|別天|其他天)/
         mayMoveToUnknownDay = lines[range].contains { $0.text.contains(unknown) }
@@ -176,7 +177,7 @@ public struct PlanDraft: Sendable {
 
     /// What "七點半" and the like mean, once for each wording.
     public var timeWords: [(words: String, time: TimeChoice)] {
-        reading.times.reduce(into: []) { result, mention in
+        reading.allTimes.reduce(into: []) { result, mention in
             let choices = timeChoices.filter { $0.matches(mention.readings) }
             guard let choice = choices.first, choices.count == 1,
                 !result.contains(where: { $0.words == mention.words && $0.time == choice })
@@ -194,7 +195,9 @@ public struct PlanDraft: Sendable {
     }
 
     public var needsTime: Bool {
-        timeChoices.count > 1 || nearTimes.allSatisfy(\.isWeak) && !timeChoices.isEmpty
+        timeChoices.count > 1
+            || !timeChoices.isEmpty
+                && !reading.allTimes.contains { range.contains($0.line) && !$0.isWeak }
     }
 
     private var nearDays: [PlanReading.DayMention] { reading.nearDays }
@@ -493,13 +496,12 @@ public struct PlanDraft: Sendable {
         others: [(draft: PlanDraft, outcome: PlanOutcome)]
     ) -> [ClockTime] {
         // "我明天要考試，早上九點" names no hour for a plan on another day. Nor does "禮拜天三點回來" for a trip,
-        // while both days are offered, unless somebody is picked up then.
+        // even while both days are offered.
         let pickedDays = outcome.day.picked.map { [$0] } ?? days
         func isForAnother(_ time: TimeMention) -> Bool {
             guard let day = time.onlyDay else { return false }
             let isWayBack =
-                !reading.isRightAfter
-                && lines[time.line].clause(around: time.range).contains(/回(?:來|到?家|程)/)
+                lines[time.line].clause(around: time.range).contains(/回(?:來|到?家|程)/)
             return isWayBack ? days != [day] : !pickedDays.contains(day)
         }
         if let weak = outcome.time, !nearTimes.contains(where: { weak.matches($0.readings) }),
@@ -558,7 +560,13 @@ public struct PlanDraft: Sendable {
         }
         let choices = Self.choices(near)
         guard let picked = outcome.time else {
-            return near.allSatisfy(\.isWeak) ? [] : choices.flatMap(\.readings)
+            if near.allSatisfy(\.isWeak) { return [] }
+            // After "禮拜天三點回來", the hour in "飯店十一點退房" may belong to either day.
+            let asides = reading.times.filter { time in
+                range.contains(time.line) && isForAnother(time)
+                    && !reading.days.contains { !$0.isWeak && $0.line > time.line }
+            }
+            return Self.choices(asides + near).flatMap(\.readings)
         }
         guard !near.isEmpty else {
             // A hike has no hour when the only one was said in "晚上七點再去吃火鍋".

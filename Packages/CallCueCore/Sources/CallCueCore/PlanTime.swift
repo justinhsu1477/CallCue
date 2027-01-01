@@ -106,9 +106,12 @@ struct SpokenTime {
     let isDoubtful: Bool
     /// Set for "四點以後" and "六點以前".
     let limit: Limit?
-    /// "開到九點", "九點就睡了" and "三點才下課" name the hour of something else. It is no choice, because
-    /// the model takes every hour that it is offered.
-    let isElsewhere: Bool
+    /// "三點才下課" says when a speaker is free, not when the plan starts. "八點才到得了" suggests eight.
+    let isBusy: Bool
+    /// "昨天加班到九點" has passed.
+    let isPast: Bool
+    /// "它開到九點" and "他們九點打烊" name the end of something else.
+    let isEnd: Bool
     let range: Range<String.Index>
 
     enum Limit { case after, before }
@@ -159,14 +162,12 @@ struct SpokenTime {
                 ? "" : text[..<match.range.lowerBound]
             // "昨天晚上十點", "昨天加班到十點" and "昨天去了，排到九點" are over. In "昨天訂了晚上八點的票" only
             // the booking is.
-            let isOver = days.contains { day in
+            let isPast = days.contains { day in
                 day.day == nil && !day.isUnread && !text[..<day.range.lowerBound].hasSuffix("每")
                     && day.range.upperBound <= words.endIndex
                     && words[day.range.upperBound...].contains(
                         /^[ 的]*$|^[^，,。？?！!]*[班課忙睡玩唱]到$|去[了過][，,].*[排等]到$/)
             }
-            let isBusy =
-                after.prefixMatch(of: /\s*(?:多|左右)?才(?:會|能)?(?:下|回|到家|結束|散場|忙完)/) != nil
             let isCount =
                 match.output.6 != nil && after.prefixMatch(of: /\s*(?:個|位|人|名|小時)/) != nil
             let minute: Int? =
@@ -217,28 +218,26 @@ struct SpokenTime {
                     isDoubtful: isBareOne && hours == [hour] && match.output.1 == nil
                         && !followsDay && !followsMove,
                     limit: limit,
-                    isElsewhere: isOver || isBusy || isElsewhere(before: words, after: after),
+                    isBusy: after.prefixMatch(of: /\s*(?:多|左右)?才(?:會|能)?(?:下|回|到家|結束|忙完)/)
+                        != nil,
+                    isPast: isPast,
+                    isEnd: isEnd(before: words, after: after),
                     range: match.range)
             }
         }
     }
 
-    /// Whether the words around an hour, or around the "幾點" that asks for it, say that it belongs to
-    /// something else than the plan: somebody's sleep or a shop's hours. Only clear words count, because
-    /// "我忙到七點", "往後推到四點", "他四點結束" and "七點開吧" may all tell the hour of the plan.
-    static func isElsewhere(before: Substring, after: Substring) -> Bool {
-        // "比賽七點才開始", "我們七點開吧" and "我十點關店，你來接我" may be the plan.
-        let hours = after.prefixMatch(
-            of: /\s*(就|才)?(?:[開關](?:門|店|$|[，,。？?！!、喔啊吧呢耶欸了])|打烊|收攤|(?:開始)?營業)/)
-        let isOfShop =
-            hours?.output.1 == "才"
-            || hours != nil && before.contains(/(?:他們|店|館|[那這][家間邊裡])[^，,。？?！!]*$/)
-        return isOfShop
-            || before.contains(/(?:[開館店局行]|都睡|[能以]待|只收?|好像)到\s*$/)
-            || before.contains(/^[^搭坐]*(?:剛剛|剛才|末班車?|最後一班[^，,。？?！!]{0,3})[是在]?\s*$/)
-            || after.prefixMatch(
-                of:
-                    /\s*(?:多|左右)?(?:開到(?:早上|中午|下午|傍晚|晚上|凌晨|半夜|[0-9一二兩三四五六七八九十]{1,3}[點点])|就(?:起床|起來|醒)[^，,。？?！!]*了|以後就?不[能行]|[我你他她它們就才要會都得該先去在已經想]*(?:睡(?!前)|上床))/
-            ) != nil
+    /// Whether the words around an hour, or around the "幾點" that asks for it, say that a place closes then
+    /// or that nobody can come later. The hour when something else begins stays, because after
+    /// "他們十點才開" people go at ten. So do "我忙到七點", "你開會開到幾點？" and "到八點才有位子".
+    static func isEnd(before: Substring, after: Substring) -> Bool {
+        let isOfShop = before.contains(/(?:他們|它|那[家間邊裡])[^，,。？?！!]*$/)
+        return before.contains(/[能以]待到\s*$/)
+            || after.prefixMatch(of: /\s*以(?:後就?不[能行]|前都在)/) != nil
+            || after.prefixMatch(of: /\s*才/) == nil
+                && before.contains(
+                    /(?:^|[，,。？?！!\s])(?:(?![我你會課](?!家))[^，,。？?！!\s])+(?:[開館店局行池](?:好像)?|只收?)到\s*$/)
+            || isOfShop
+                && after.prefixMatch(of: /\s*(?:開到|就?(?:打烊|收攤|關))/) != nil
     }
 }
