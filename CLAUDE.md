@@ -28,12 +28,13 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 | 通話偵測、收音、語音辨識：`Apps/Mac/Listening/`，`CallCueCore` 的 `CallTracker`、`CallTranscript`、`CaptureRecovery`、`PauseSplit`、`RateCheck`、`SignalWatch`、`SoundTimeline`、`StampCheck` | [docs/listening.md](docs/listening.md)、ADR-0003。換收音的方式再加 ADR-0001 |
 | 找約定、日期和時間：`Apps/Mac/PlanDetection/`，`CallCueCore` 的 `Plan*`、`Spoken*`、`DayContext`、`MisheardWords`、`Transcript` | [docs/plan-detection.md](docs/plan-detection.md)、ADR-0002、ADR-0004 |
 | 摘要：`Apps/Mac/LinePicking/`、`Apps/Mac/Summary/`、`SummaryView`、`KeyLines` | [docs/call-summary.md](docs/call-summary.md)、ADR-0007 |
-| 建議和待處理清單：`Apps/Mac/Suggestions/`、`PendingList` | ADR-0002、ADR-0003、ADR-0005 |
+| 怎麼問本地模型、怎麼顯示它的錯誤：`Apps/Mac/LocalModel/` | [docs/plan-detection.md](docs/plan-detection.md#問本地模型) 的「問本地模型」 |
+| 建議和待處理清單：`Apps/Mac/Suggestions/`、`SuggestionCard`、`PendingList` | ADR-0002、ADR-0003、ADR-0005 |
 | 行事曆：`Apps/Mac/Calendar/` | ADR-0005 |
 | 其他畫面和按鈕：`Apps/Mac/UI/`、`Apps/Mac/App/` | ADR-0003。聽不到、聽不懂的提示再加 [docs/listening.md](docs/listening.md) |
 | 動態島 | ADR-0006 |
 | `experiments/` 的工具，改或用都算 | 那個資料夾的 README.md。改 `call-flow` 再加 ADR-0003 |
-| 新增或搬動檔案，或讓一個資料夾用到另一個 | [docs/architecture.md](docs/architecture.md) |
+| 新增或搬動檔案，或讓一個資料夾用到另一個 | [docs/architecture.md](docs/architecture.md)。`CallCueCore` 的新檔案和新的資料夾，也要加進這張表 |
 | 審查 pull request | [REVIEW.md](REVIEW.md) |
 
 ## 開發
