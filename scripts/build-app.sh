@@ -10,12 +10,12 @@ if [[ -z "$identity" ]]; then
     exit 1
 fi
 
+. scripts/one-build-at-a-time.sh
 app=.build/CallCue.app
 log=.build/build-app.log
 product=.build/release-app/Build/Products/Release/CallCue.app
 # A build stopped while signing leaves a temporary file in the product, and signing then fails.
 rm -rf "$app" "$product"
-mkdir -p .build
 if ! xcodebuild build -project CallCue.xcodeproj -scheme CallCue -configuration Release \
     -destination 'generic/platform=macOS' -derivedDataPath .build/release-app \
     CODE_SIGN_IDENTITY="$identity" >"$log" 2>&1; then
