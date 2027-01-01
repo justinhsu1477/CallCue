@@ -80,4 +80,9 @@ def wait(commit):
 if __name__ == "__main__":
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     name = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
-    sys.exit(wait(output("git", "rev-parse", "--verify", name + "^{commit}").strip()))
+    commit = output("git", "rev-parse", "--verify", name + "^{commit}").strip()
+    try:
+        sys.exit(wait(commit))
+    except Exception as error:  # An answer that cannot be read does not make the check red.
+        print(f"GitHub's answer cannot be read: {error!r}", file=sys.stderr)
+        sys.exit(2)
