@@ -43,7 +43,7 @@ struct CallStatusBar: View {
     /// Part of the bar, because a system dialog can close the menu bar window.
     private var question: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("不要這通的話，已經聽到的文字會刪除，也不會再聽這通。")
+            Text("不要這通的話，「通話」頁的文字會全部刪除，也不會再聽這通。")
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
