@@ -9,8 +9,8 @@ A personal tool, not for sale. "CallCue" is a working name.
 ## How it will work
 
 1. You put on a headset and call a friend using LINE for Mac.
-2. CallCue detects the call and starts listening after a 3-second countdown. Click "Not this call" to keep it out. Once it is listening, "Stop" keeps the words, and "Not this call" asks before it deletes them. Closing the window does not stop CallCue: it stays in the menu bar until you quit it, and its window comes to the front when a call is detected.
-3. After you hang up, it lists the plans you made. CallCue's interface is in Traditional Chinese; this is a translation:
+2. CallCue detects the call and starts listening after a 3-second countdown. Click "Not this call" to keep it out. Once it is listening, "Stop" ends listening to this call and keeps the words, and "Not this call" asks before it deletes them. Closing the window does not stop CallCue: it stays in the menu bar until you quit it, and its window comes to the front when a call is detected.
+3. After you hang up, it stops listening and lists the plans you made. CallCue's interface is in Traditional Chinese; this is a translation:
 
 ```
 2 plans from your last call
@@ -96,3 +96,4 @@ Everything except this README is written in Traditional Chinese.
 - [docs/research/platform-limits.md](docs/research/platform-limits.md): platform limits, similar products, and what hasn't been tested yet
 - [experiments/plan-detection/](experiments/plan-detection/): scores plan detection on invented calls with the real on-device model, and checks the date and time rules without it
 - [experiments/key-lines/](experiments/key-lines/): scores the summary in the same way
+- [experiments/call-flow/](experiments/call-flow/): plays invented calls through the app's real call code, and makes a picture of every page

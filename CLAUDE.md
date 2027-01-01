@@ -26,6 +26,7 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 - [experiments/](experiments/) 的 `run.sh` 用真的模型看約定和摘要準不準。自己編一通約 20 秒，整份從半分鐘到 12 分鐘。改了日期或時間的規則，`experiments/plan-detection/rules.sh` 不問模型，7 秒就看得出有沒有把本來對的弄錯。
 - `./scripts/build-app.sh`（約半分鐘）打包簽章的 App，再用 `open .build/CallCue.app` 啟動。關掉視窗後舊的 App 還在選單列執行，所以啟動前先按「結束」，不然打開的會是舊版；不是自己打開的，先問過再按。
 - 不靠真實通話測收音：用 `afplay` 播放合成語音，再用 `open -n -W --stdout <檔案> .build/CallCue.app --args --self-test <afplay 的 PID> <秒數>`。它只接受 `afplay`，也不會開麥克風。
+- 不靠真實通話測偵測、倒數、拒絕、停止和文字：[experiments/call-flow](experiments/call-flow/) 的 `run.sh` 拿編的通話跑 App 真正的程式，改一行後約 10 秒。`run.sh pages` 把每一頁存成圖片。
 
 ## 用 ADR 做決定
 
