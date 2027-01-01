@@ -1,29 +1,8 @@
 import CallCueCore
+import CryptoKit
 import Foundation
 
-/// The file of invented calls. README.md describes the form.
-struct Exam: Decodable {
-    let today: String
-    let calls: [Call]
-
-    struct Call: Decodable {
-        let id: String
-        let today: String?
-        /// Pairs of speaker, "我" or "對方", and words.
-        let lines: [[String]]
-        let plans: [Expected]
-    }
-
-    struct Expected: Decodable {
-        let title: [String]?
-        let notTitle: [String]?
-        let days: [String]
-        let times: [String]
-        let place: [String]?
-    }
-}
-
-/// Answers to both of the detector's questions for one plan, as `--save-answers` writes them.
+/// Answers to both of the detector's questions for one plan.
 struct Answered: Codable {
     let title: String
     let place: String
@@ -35,18 +14,18 @@ struct Answered: Codable {
     var day: String?
     var time: String?
 
-    init(_ found: FoundPlan, _ outcome: PlanOutcome) {
+    init(_ found: FoundPlan, _ outcome: PlanOutcome? = nil) {
         title = found.title
         place = found.place
         firstLine = found.lines.lowerBound + 1
         lastLine = found.lines.upperBound + 1
-        ending = outcome.ending
-        switch outcome.day {
+        ending = outcome?.ending
+        switch outcome?.day {
         case .day(let day): self.day = day.text
         case .unknown: day = "unknown"
-        case .cannotTell: day = nil
+        case .cannotTell, nil: day = nil
         }
-        time = outcome.time?.readings.first?.text
+        time = outcome?.time?.readings.first?.text
     }
 
     var found: FoundPlan? {
@@ -63,66 +42,6 @@ struct Answered: Codable {
                 ? .unknown
                 : draft.dayChoices.first { $0.text == day }.map { .day($0) } ?? .cannotTell,
             time: draft.timeChoices.first { $0.readings.contains { $0.text == time } })
-    }
-}
-
-extension PlanDay {
-    var text: String { String(format: "%04d-%02d-%02d", year, month, day) }
-}
-
-extension ClockTime {
-    var text: String { String(format: "%02d:%02d", hour, minute) }
-}
-
-/// A suggestion as the user would see it.
-struct Shown {
-    let title: String
-    let days: Set<String>
-    let times: Set<String>
-    let place: String?
-    let quote: String
-
-    init(_ plan: Plan) {
-        title = plan.title
-        days = Set(plan.days.map(\.text))
-        times = Set((plan.time?.options ?? []).map(\.text))
-        place = plan.place
-        quote = plan.quote
-    }
-
-    var text: String {
-        "\(title) | \(days.list) | \(times.isEmpty ? "all day" : times.list) | "
-            + "\(place ?? "no place") | \(quote)"
-    }
-}
-
-extension Set<String> {
-    var list: String { sorted().joined(separator: " or ") }
-}
-
-/// How the days or the times of one suggestion compare with the call.
-enum Reading: String, CaseIterable {
-    case right
-    case askedThoughClear = "asked although clear"
-    case guessed = "guessed although open"
-    case wrong = "wrong without asking"
-    case badChoices = "asked without offering the right one"
-
-    /// An empty set is an answer too: nobody said a time.
-    init(expected: Set<String>, shown: Set<String>) {
-        let asks = shown.count > 1
-        self =
-            if expected.count > 1 {
-                asks
-                    ? (shown.isSuperset(of: expected) ? .right : .badChoices)
-                    : (shown.isSubset(of: expected) ? .guessed : .wrong)
-            } else if shown == expected {
-                .right
-            } else if asks {
-                shown.isSuperset(of: expected) ? .askedThoughClear : .badChoices
-            } else {
-                .wrong
-            }
     }
 }
 
@@ -256,7 +175,8 @@ struct Options {
 
     /// Reads the answers from this file instead of asking the model.
     var answers: String?
-    var saveAnswers: String?
+    /// Keeps the model's answers in this file and asks only what is not in it.
+    var remember: String?
 
     init(_ arguments: [String]) {
         var rest = arguments[...]
@@ -265,7 +185,7 @@ struct Options {
             case "--all": showsAll = true
             case "--only": only = rest.popFirst()?.split(separator: ",").map(String.init) ?? []
             case "--answers": answers = rest.popFirst()
-            case "--save-answers": saveAnswers = rest.popFirst()
+            case "--remember": remember = rest.popFirst()
             default: file = argument
             }
         }
@@ -283,37 +203,50 @@ struct Scorer {
             try JSONDecoder().decode(
                 [String: [Answered]].self, from: Data(contentsOf: URL(filePath: $0)))
         }
-        var answers: [String: [Answered]] = [:]
+        var known: [String: [Answered]] = [:]
+        if let file = options.remember, let data = FileManager.default.contents(atPath: file) {
+            known = try JSONDecoder().decode([String: [Answered]].self, from: data)
+        }
+        var questions = 0
+        func remember(_ answers: [Answered], to question: String) throws {
+            known[question] = answers
+            questions += 1
+            // At once, so that a run that is stopped keeps what it has.
+            if let file = options.remember {
+                try JSONEncoder().encode(known).write(to: URL(filePath: file))
+            }
+        }
         var score = Score()
         for call in exam.calls
         where options.only.isEmpty || options.only.contains(where: call.id.hasPrefix) {
-            var transcript = CallCueCore.Transcript()
-            for (index, line) in call.lines.enumerated() {
-                transcript.add(
-                    .init(
-                        speaker: line[0] == "我" ? .user : .other, start: Double(index),
-                        text: line[1]),
-                    isFinal: true)
-            }
-            let today = try day(call.today ?? exam.today)
+            let today = try exam.today(of: call)
             let start = ContinuousClock.now
             var shown: [Shown] = []
             var notes: [String] = []
             do {
                 let given = given.map { $0[call.id] ?? [] }
-                let result = try await PlanDetector().plans(in: transcript, on: today) { whole in
+                let result = try await PlanDetector().plans(in: call.transcript, on: today) {
+                    whole in
                     if let given { return given.compactMap(\.found) }
-                    return try await PlanDetector.find(in: whole)
+                    let question = fingerprint(whole.numbered())
+                    if let answer = known[question] { return answer.compactMap(\.found) }
+                    let found = try await PlanDetector.find(in: whole)
+                    try remember(found.map { Answered($0) }, to: question)
+                    return found
                 } settle: { draft, whole in
                     let same = given?.filter { $0.title == draft.found.title } ?? []
                     // Two plans can have one title.
-                    let ready = (same.first { $0.found?.lines == draft.found.lines } ?? same.first)?
-                        .outcome(of: draft)
-                    let outcome =
-                        if let ready { ready } else {
-                            try await PlanDetector.outcome(of: draft, in: whole)
-                        }
-                    answers[call.id, default: []].append(Answered(draft.found, outcome))
+                    let match = same.first { $0.found?.lines == draft.found.lines } ?? same.first
+                    // Everything that `PlanDetector.outcome` puts into its question.
+                    let question = fingerprint(
+                        whole.numbered(), draft.title, draft.lineNumbers, draft.mayBelongTo,
+                        draft.needsDay, draft.mayMoveToUnknownDay, draft.dayChoices, draft.dayWords,
+                        draft.needsTime, draft.timeChoices, draft.timeWords)
+                    if let answer = (match ?? known[question]?.first)?.outcome(of: draft) {
+                        return answer
+                    }
+                    let outcome = try await PlanDetector.outcome(of: draft, in: whole)
+                    try remember([Answered(draft.found, outcome)], to: question)
                     return outcome
                 }
                 shown = result.plans.map(Shown.init)
@@ -330,16 +263,15 @@ struct Scorer {
             for line in problems + notes { print("  \(line)") }
         }
         score.printTotals()
-        if let file = options.saveAnswers {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(answers).write(to: URL(filePath: file))
+        if options.remember != nil {
+            print("Model:  asked \(questions) questions, the other answers were in the file")
         }
     }
 
-    private static func day(_ text: String) throws -> PlanDay {
-        PlanDay(
-            try Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day().parse(text),
-            timeZone: .gmt)
+    /// Tells one question to the model from another. `PROMPTS` from run.sh stands for what all of
+    /// them share: the app's prompts and the model itself.
+    private static func fingerprint(_ parts: Any?...) -> String {
+        let text = "\(ProcessInfo.processInfo.environment["PROMPTS"] ?? "") \(parts)"
+        return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }

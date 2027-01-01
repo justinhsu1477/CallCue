@@ -23,8 +23,8 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 - 前期先不寫新的測試，用實際執行驗證。已有的測試由 `check.sh` 一起跑。
 - 要跑哪些工具、什麼時候跑，自己決定。只有 `check.sh`（約 15 秒）一定要過。
 - `./scripts/try-app.sh` 打開 `check.sh` 編好、沒簽章的 App，並先關掉它自己上次打開的。有別的 CallCue 在執行時，它只說是哪一個，然後停下來。加上 `--sample-test`（約 12 秒）會跑完內建的範例對話，印出建議和摘要，不收音也不寫行事曆。
-- [experiments/](experiments/) 的 `run.sh` 用真的模型看約定和摘要準不準。自己編一通約 20 秒，整份從半分鐘到 12 分鐘。
-- `./scripts/build-app.sh`（約半分鐘）打包簽章的 App，再用 `open .build/CallCue.app` 啟動。關掉視窗後舊的 App 還在選單列執行，所以啟動前先按「結束」，不然打開的會是舊版。
+- [experiments/](experiments/) 的 `run.sh` 用真的模型看約定和摘要準不準。自己編一通約 20 秒，整份從半分鐘到 12 分鐘。改了日期或時間的規則，`experiments/plan-detection/rules.sh` 不問模型，7 秒就看得出有沒有把本來對的弄錯。
+- `./scripts/build-app.sh`（約半分鐘）打包簽章的 App，再用 `open .build/CallCue.app` 啟動。關掉視窗後舊的 App 還在選單列執行，所以啟動前先按「結束」，不然打開的會是舊版；不是自己打開的，先問過再按。
 - 不靠真實通話測收音：用 `afplay` 播放合成語音，再用 `open -n -W --stdout <檔案> .build/CallCue.app --args --self-test <afplay 的 PID> <秒數>`。它只接受 `afplay`，也不會開麥克風。
 
 ## 用 ADR 做決定
