@@ -17,10 +17,10 @@
 這三種不擋：
 
 - **`main` 也有的問題。** 照 [docs/known-problems.md](docs/known-problems.md) 的格式寫好一行，讓寫程式的人加進去。第 1 到 3 種而且平常就會遇到的，在回覆裡特別標出來，讓維護者看到。
-- **整體變好，只有幾通變差**：要附上 `run.sh` 改之前和改之後的分數，變差的每一通也都在 [docs/known-problems.md](docs/known-problems.md) 有一行。沒問就顯示錯的日子或時間不算在內，照樣擋。
+- **第 6 種，整體變好、只有幾通變差**：要附上 `run.sh` 改之前和改之後的分數，變差的每一通也都在 [docs/known-problems.md](docs/known-problems.md) 有一行。不用先問維護者，但回覆裡要列出變差的是哪幾通。沒問就顯示錯的日子或時間不算在內，照樣擋。
 - **很少見的**：要兩件以上平常不會發生的事湊在一起，例如剛好讀不到 LINE 的狀態。寫清楚是哪幾件。只看事件；說了什麼話，照第 6 種的「平常的說法」判斷。第 3 種，和使用者拒絕或停止以後還在聽，再少見也擋。掛斷不在這裡，因為 App 只能從聲音猜通話結束了，畫面也看得到它還在聽。
 
-其他都是附註。[docs/known-problems.md](docs/known-problems.md) 裡已經有的不用再報；這次修好的，那一行要刪掉。
+其他都是附註。`main` 的 [docs/known-problems.md](docs/known-problems.md) 裡已經有的不用再報；這次修好的，那一行要刪掉。
 
 ## 工具
 

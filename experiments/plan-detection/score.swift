@@ -210,10 +210,9 @@ struct Scorer {
         var questions = 0
         func remember(_ answers: [Answered], to question: String) throws {
             known[question] = answers
-            questions += 1
             // At once, so that a run that is stopped keeps what it has.
             if let file = options.remember {
-                try JSONEncoder().encode(known).write(to: URL(filePath: file))
+                try JSONEncoder().encode(known).write(to: URL(filePath: file), options: .atomic)
             }
         }
         var score = Score()
@@ -230,6 +229,7 @@ struct Scorer {
                     if let given { return given.compactMap(\.found) }
                     let question = fingerprint(whole.numbered())
                     if let answer = known[question] { return answer.compactMap(\.found) }
+                    questions += 1
                     let found = try await PlanDetector.find(in: whole)
                     try remember(found.map { Answered($0) }, to: question)
                     return found
@@ -237,16 +237,25 @@ struct Scorer {
                     let same = given?.filter { $0.title == draft.found.title } ?? []
                     // Two plans can have one title.
                     let match = same.first { $0.found?.lines == draft.found.lines } ?? same.first
-                    // Everything that `PlanDetector.outcome` puts into its question.
+                    // Everything that `PlanDetector.outcome` puts into its question, and `isOnline`,
+                    // which decides what its answer means.
                     let question = fingerprint(
                         whole.numbered(), draft.title, draft.lineNumbers, draft.mayBelongTo,
                         draft.needsDay, draft.mayMoveToUnknownDay, draft.dayChoices, draft.dayWords,
-                        draft.needsTime, draft.timeChoices, draft.timeWords)
+                        draft.needsTime, draft.timeChoices.map { $0.readings.map(\.label) },
+                        draft.timeWords, draft.isOnline)
                     if let answer = (match ?? known[question]?.first)?.outcome(of: draft) {
                         return answer
                     }
+                    questions += 1
                     let outcome = try await PlanDetector.outcome(of: draft, in: whole)
-                    try remember([Answered(draft.found, outcome)], to: question)
+                    let answer = Answered(draft.found, outcome)
+                    // A question that failed comes back as "stands" without what was asked.
+                    if answer.ending != .stands || (answer.day ?? answer.time) != nil
+                        || !draft.needsDay && !draft.needsTime
+                    {
+                        try remember([answer], to: question)
+                    }
                     return outcome
                 }
                 shown = result.plans.map(Shown.init)
