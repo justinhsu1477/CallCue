@@ -3,6 +3,7 @@
 # they run at the same time.
 set -uo pipefail
 cd "${0:A:h}/.."
+. scripts/one-build-at-a-time.sh
 logs=.build/check-logs
 rm -rf "$logs"
 mkdir -p "$logs"
@@ -45,8 +46,29 @@ check_core_imports() {
     return 1
 }
 
+# What this clone commits and pushes is public. The addresses are those of check-private-info.sh.
+check_setup() {
+    local result=0 noreply='<([^>]+@users\.noreply\.github\.com|noreply@(github|anthropic)\.com)>'
+    # As git would write them into a commit, whichever file or variable they come from.
+    local people=$({ git var GIT_AUTHOR_IDENT; git var GIT_COMMITTER_IDENT } 2>/dev/null)
+    if [[ $(grep -cE "$noreply" <<<"$people") != 2 ]]; then
+        print "Commits from this clone would publish a private address. Use your own noreply address,"
+        print "which GitHub shows at https://github.com/settings/emails:"
+        print "    git config user.email <id>+<name>@users.noreply.github.com"
+        result=1
+    fi
+    if [[ ! "$(git rev-parse --git-path hooks/pre-push)" -ef scripts/hooks/pre-push ]]; then
+        print "The check before a push is off. Turn it on:"
+        print "    git config core.hooksPath scripts/hooks"
+        result=1
+    fi
+    return $result
+}
+
 pids=()
 names=(app core_tests format core_imports)
+# GitHub's machine commits nothing, and neither does a copy without git.
+[[ -z "${GITHUB_ACTIONS:-}" ]] && git rev-parse --git-dir >/dev/null 2>&1 && names+=setup
 for name in $names; do
     "check_$name" >"$logs/$name.log" 2>&1 &
     pids+=($!)

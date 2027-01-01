@@ -10,20 +10,22 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 
 ## 每次工作的流程
 
-1. 讀相關文件：程式放哪裡看 [docs/architecture.md](docs/architecture.md)，Swift 寫法看 [docs/engineering.md](docs/engineering.md)，決定的原因看 [docs/adr/](docs/adr/)。踩到新的坑，當下就補進 engineering.md。
-2. 做最小的修改。
-3. 跑 `./scripts/check.sh`，全部通過才算完成。
-4. 打包並打開 App，跑過改到的流程。
-5. 開了 pull request 的話，等 GitHub 上的檢查變綠燈才算完成。紅燈就看那次執行的 log，修好再 push。
-6. 用白話繁體中文回報：改了什麼、測了什麼、什麼還沒測。
+1. 讀相關文件：程式放哪裡看 [docs/architecture.md](docs/architecture.md)，Swift 寫法看 [docs/engineering.md](docs/engineering.md)，決定的原因看 [docs/adr/](docs/adr/)，審查 pull request 看 [REVIEW.md](REVIEW.md)。踩到新的坑，當下就補進 engineering.md。
+2. 改之前看 [docs/known-problems.md](docs/known-problems.md) 有沒有相關的。修好就刪掉那一行；發現小問題就加一行，不要只寫在回報裡。
+3. 做最小的修改。
+4. 跑 `./scripts/check.sh`，全部通過才算完成。
+5. 打開 App，跑過改到的流程。一般用沒簽章的（`./scripts/try-app.sh`），改到收音或權限才打包簽章的。
+6. 開 pull request 時，說明裡留一行寫跑了哪些工具、交出去之前哪個紅過，例如 `Tools: check.sh (red: format), try-app.sh`。GitHub 上的檢查變綠燈才算完成，可以用 `./scripts/wait-for-check.py` 等（通常 2 分鐘），排不到機器時它會重跑。紅燈就看那次執行的 log，修好再 push。
+7. 用白話繁體中文回報：改了什麼、測了什麼、什麼還沒測、自己決定了什麼、哪些原因是猜的。
 
 ## 開發
 
 - 前期先不寫新的測試，用實際執行驗證。已有的測試由 `check.sh` 一起跑。
-- 打包：`./scripts/build-app.sh`，再用 `open .build/CallCue.app` 啟動。關掉視窗後舊的 App 還在選單列執行，所以啟動前先按「結束」，不然打開的會是舊版。
+- 要跑哪些工具、什麼時候跑，自己決定。只有 `check.sh`（約 15 秒）一定要過。
+- `./scripts/try-app.sh` 打開 `check.sh` 編好、沒簽章的 App，並先關掉它自己上次打開的。有別的 CallCue 在執行時，它只說是哪一個，然後停下來。加上 `--sample-test`（約 12 秒）會跑完內建的範例對話，印出建議和摘要，不收音也不寫行事曆。
+- [experiments/](experiments/) 的 `run.sh` 用真的模型看約定和摘要準不準。自己編一通約 20 秒，整份從半分鐘到 12 分鐘。
+- `./scripts/build-app.sh`（約半分鐘）打包簽章的 App，再用 `open .build/CallCue.app` 啟動。關掉視窗後舊的 App 還在選單列執行，所以啟動前先按「結束」，不然打開的會是舊版。
 - 不靠真實通話測收音：用 `afplay` 播放合成語音，再用 `open -n -W --stdout <檔案> .build/CallCue.app --args --self-test <afplay 的 PID> <秒數>`。它只接受 `afplay`，也不會開麥克風。
-- 不用通話試約定、建議和摘要：`open -n -W --stdout <檔案> .build/CallCue.app --args --sample-test`。它跑完內建的範例對話，並印出建議和摘要，不收音也不寫行事曆。
-- 用開發憑證簽章已經成功（`codesign --verify` 通過）。這個版本的權限視窗還沒實測，重新打包後會不會重問也還沒實測。
 
 ## 用 ADR 做決定
 
@@ -39,6 +41,11 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 - 使用者按下「加入」，才寫入行事曆。
 - 需要付費或對外傳資料時，先問維護者。
 - 這個 repo 的所有內容都是寫給公開讀者看的：不放維護者的個人資訊、本機路徑或只有內部的人才懂的背景。
+- 不合併，也不在 GitHub 上留言，除非工作要求。
+- 不開麥克風、不放聲音、不讓權限視窗跳出來，除非工作就是在改這些。
+- 一次只開一個 CallCue。不是自己打開的不要結束：它可能正在聽電話，關掉文字就不見了。
+- 要結束程式，只結束自己打開的，而且用 process 編號，不用 `pkill` 和 `killall`。macOS 把搜尋字後面的選項也當成搜尋字，所以 `pkill -f "x" -P 1` 會結束命令列裡有 1 的所有程式。
+- 不用 `git stash`，所有 worktree 共用同一份。先放著的改動用暫時的 commit。
 
 ## 技術選擇
 
@@ -53,6 +60,6 @@ AI agent 自己做技術選擇，並用白話說明。只有產品行為、隱�
 
 ## Git
 
-- 每份 clone 開啟一次 push 前檢查：`git config core.hooksPath scripts/hooks`，它的 worktree 會共用。新 commit 有私人 email 或個人資料夾路徑時，會在上傳前擋下。被擋下就照訊息改 commit，不要用 `--no-verify` 跳過。還沒有 `scripts/hooks/pre-push` 的舊分支不會被檢查，也不會有提示，push 前先合併或 rebase 到最新的 `main`。
+- 新的 clone 在第一個 commit 前先跑 `check.sh`。email 不是 noreply，或 push 前檢查沒開，它都會說怎麼修。push 前檢查會擋下有私人 email 或個人資料夾路徑的新 commit；被擋下就照訊息改 commit，不要用 `--no-verify` 跳過。還沒有這個檢查的舊分支不會被擋，push 前先 rebase 到 `main`。
 - Repo 是 `justinhsu1477/CallCue`（公開），commit 的內容任何人都看得到。push 前確認 `git config user.email` 是 `189204932+justinhsu1477@users.noreply.github.com`，且 `gh auth status` 的使用中帳號是 `justinhsu1477`。
 - CallCue 是獨立專案，程式碼、資料和模型都在這裡從頭寫起，或取自公開來源並註明出處。文件、commit 和 PR 只談 CallCue 本身和公開資料。

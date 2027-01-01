@@ -12,6 +12,7 @@
 
 - **邏輯和硬體分開。** 狀態、日期、文字處理放在 `CallCueCore`，不碰麥克風、LINE 或畫面，才能用一般測試驗證。收音和畫面只做薄薄一層。資料夾和依賴方向見 [architecture.md](architecture.md)。
 - **不引入第三方套件**，除非 Apple 框架做不到。要加時先說明理由。
+- **腳本用什麼寫：** 讀資料或等待的用 Python，只用標準函式庫，要能用 Xcode 附的 Python 3.9 跑；照順序跑幾個指令的用 zsh；要跑 App 自己的程式的用 Swift。
 
 ## Swift 並行
 
@@ -142,7 +143,7 @@
 - **用固定的開發憑證簽章。** 系統用簽章認 App；沒簽或每次不同，權限視窗可能不出現，或一直重問。（[經驗談](https://dgrlabs.co/blog/2026-04-25-capturing-system-audio-on-macos-in-2026.html)）
 - **憑證在，簽章仍可能失敗**（`errSecInternalComponent`）：鑰匙圈還沒允許使用私鑰。在終端機執行一次打包腳本，輸入密碼後用滑鼠按「永遠允許」，之後就不再問（實測）。「允許」只算一次；輸入密碼後按 Enter 看起來等於「允許」（從系統 log 推測，還沒實測）。
 - **簽章失敗不一定是私鑰的問題。** 打包在簽章途中被中斷，會留下 `CallCue.cstemp`，下一次簽章就出現 `invalid or unsupported format for signature`。打包腳本會先刪掉上次的產物。（實測）
-- **不測收音或權限的工作，用 `check.sh` 編出的未簽章 App 就好**，在 `.build/check-app/Build/Products/Debug/CallCue.app`，不需要打包簽章。
+- **不測收音或權限的工作，用 `check.sh` 編出的未簽章 App 就好**，不需要打包簽章。用 `scripts/try-app.sh` 打開它。
 - **從 Finder 或 `open` 啟動 App。** 直接在終端機執行裡面的程式，權限可能算到終端機頭上。
 - 權限視窗一律由人來按，AI agent 不代按。
 
@@ -172,14 +173,14 @@
 
 設定在 `.github/workflows/ci.yml`。
 
-- **紅燈但一個步驟都沒跑，是排不到機器，不是程式有錯。** 等 15 分鐘後會出現「The job was not acquired by Runner of type hosted」（實測）。用 `gh run rerun <run id>` 重跑，不要換成要付費的 `xcode-27-xlarge`。（[已知問題](https://github.com/actions/runner-images/issues/15616)）
+- **紅燈但一個步驟都沒跑，是排不到機器，不是程式有錯。** 等 15 分鐘後會出現「The job was not acquired by Runner of type hosted」（實測）。`scripts/wait-for-check.py` 會自己重跑，最多三次。不要換成要付費的 `xcode-27-xlarge`。（[已知問題](https://github.com/actions/runner-images/issues/15616)）
 - **Xcode 版本要指定。** 機器預設是 27.1，所以用 `DEVELOPER_DIR` 選 27.3。
 - **最低系統版本先維持 27.0。** 機器是 macOS 27.0.1，設得比它高時，[測試會載入失敗](https://github.com/actions/runner-images/issues/15597)。
 
 ## 完成前
 
 1. 跑 `scripts/check.sh`：建置沒有警告、已有的測試沒壞、格式正確、`CallCueCore` 沒有引入不該用的框架。
-2. 實際打開 App 跑過改到的流程，包括拒絕權限和沒有裝置的情況。
+2. 實際打開 App 跑過改到的流程。改到收音或權限時，也試拒絕權限和沒有裝置的情況。
 3. 有畫面時，確認深色模式、只用鍵盤、VoiceOver 都能操作。[Apple](https://developer.apple.com/documentation/accessibility/performing-accessibility-testing-for-your-app)
 4. 回報時分清楚「測過」和「還沒測」。
 
