@@ -9,6 +9,8 @@
 set -euo pipefail
 cd "${0:A:h}/../.."
 . scripts/one-build-at-a-time.sh
+# The entries of pretend calls would push those of real calls out of the system log.
+export OS_ACTIVITY_MODE=disable
 here=experiments/call-flow
 work=.build/call-flow
 replay=($work/.build/release/Replay $here/stories.txt)

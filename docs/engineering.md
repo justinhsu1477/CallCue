@@ -156,7 +156,7 @@
 
 ## 隱私
 
-- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`/usr/bin/log show --last 1h --predicate 'subsystem == "CallCue" && process == "CallCue"'`，沒寫 `process` 就會混進模擬通話的紀錄。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
+- 用系統的 `Logger`，內容只放固定文字和數字。逐字稿、對方名稱、原句和裝置名稱（常有人名）都不進 log。錯誤只記步驟和代碼。通話後還要查的用 `notice` 或 `error`；`info` 幾分鐘後就不見了。看紀錄：`/usr/bin/log show --last 1h --predicate 'subsystem == "CallCue"'`。[Apple](https://developer.apple.com/documentation/os/generating-log-messages-from-your-code)
 
 - **複製到剪貼簿時，用 `prepareForNewContents(with: .currentHostOnly)`**，否則文字會傳到使用者的其他裝置。這個限制沒有公開的方法可以讀回來，但系統會記下 `MakeGenerationLocalOnly`，用 `/usr/bin/log show --info` 看得到。（實測；沒有用第二台裝置試）
 - **在 zsh 腳本或 `zsh -c` 裡看紀錄，要寫 `/usr/bin/log`。** 只寫 `log` 會變成 zsh 自己的指令，只得到 `too many arguments`。一般的終端機視窗沒有這個問題。（實測）
