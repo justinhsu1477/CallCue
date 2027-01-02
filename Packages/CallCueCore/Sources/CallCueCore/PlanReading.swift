@@ -291,15 +291,11 @@ struct PlanReading {
 
     /// The day that an hour belongs to in "我明天要考試，早上九點", when the plan may be on another one.
     /// An hour that only follows later, as in "我明天要考試", "幾點？", "九點", may also be the plan's once
-    /// its day or its title was named.
+    /// its day was named.
     private func aside(of time: SpokenTime, at index: Int) -> Set<PlanDay>? {
-        let day = days.last {
-            $0.line < index
-                || $0.line == index && $0.range.upperBound <= time.range.lowerBound
-        }
-        guard let day, day.isWeak, let own = nearDays.first(where: { !$0.isWeak }) else {
-            return nil
-        }
+        guard let day = days(before: time.range, at: index).last, day.isWeak, !time.followsPastDay,
+            let own = nearDays.first(where: { !$0.isWeak })
+        else { return nil }
         let only = Set(days.filter { $0.line == day.line && $0.range == day.range }.map(\.day))
         if day.line == index {
             // "禮拜天三點回來" and "禮拜五要開會，下午兩點" are for that day. "那六點" comes back to the plan, and so does
@@ -313,7 +309,31 @@ struct PlanReading {
                 return only
             }
         }
-        return own.line > index && begins(on: [own.day]) ? only : nil
+        return own.line > index ? only : nil
+    }
+
+    /// The days that were named before an hour.
+    private func days(before hour: Range<String.Index>, at line: Int) -> [DayMention] {
+        days.filter { $0.line < line || $0.line == line && $0.range.upperBound <= hour.lowerBound }
+    }
+
+    /// Whether a plan on these days may take over an hour that was said for another day. It may when it moves,
+    /// as in "後天好不好？", and not when it only begins after that hour, as in "加油，禮拜六去爬山？". It also may when
+    /// the hour can hold on other days: "明天早上十點有團" names nobody, and "禮拜六也有" or "每天都有" says so.
+    /// "我明天早上九點有課" does not. Once the plan has its day, such an hour only counts when it is for both, as in
+    /// "禮拜六跟禮拜天早上十點都有團".
+    func mayTakeOver(_ time: TimeMention, on own: Set<PlanDay>) -> Bool {
+        let before = days(before: time.range, at: time.line)
+        guard let day = before.last else { return false }
+        let namesNobody =
+            words(after: day).contains(/^(?:[^，,。我你他她]|[我你他她]們)*有/)
+            && !lines[day.line].text[..<day.range.lowerBound].contains(/[我你他她爸媽]$/)
+        let shared = /每|[也都]有(?![空事])|一樣|[天日末號一二三四五六]也(?!有)/
+        let mayHold = namesNobody || lines.contains { $0.text.contains(shared) }
+        guard let named = before.last(where: { own.contains($0.day) }) else {
+            return mayHold || !begins(on: own)
+        }
+        return mayHold && named.line == time.line
     }
 
     /// Whether an hour is no choice for the plan, even when nobody named another. Something that ends often
@@ -350,13 +370,12 @@ struct PlanReading {
         let isErrand =
             line.text[..<time.range.lowerBound].contains(/不過|可是|但/)
             && after.contains(/^還?有事(?:[喔欸，,。！!]|$)/)
-        // "昨天晚上十點他還在傳訊息" is small talk. In "上禮拜六晚上八點練團，這禮拜六也是" the plan takes the hour over.
+        // "昨天晚上十點他還在傳訊息" is small talk. "昨天晚上七點你怎麼沒來？" and "昨天晚上十點那場還有票" may name the
+        // hour of the plan.
         let isSmallTalk =
             time.followsPastDay
-            && !titleWords.contains(where: line.clause(around: time.range).contains)
-            && !lines[range].contains {
-                $0.text.contains(/一樣|同(?!事|學)|也是|照舊|不變|改|換|延|補|再|取消/)
-            }
+            && PlanTime.hours(time.hour, period: time.period).allSatisfy { $0 >= 22 || $0 < 5 }
+            && after.contains(/^[^，,。？?！!]*(?:還[在叫]|才睡)/)
         return time.isPast || isSmallTalk || isFirst || isErrand
             || isEnd && !waitsForEnd && !isTakenUp(time, at: index)
     }
@@ -390,7 +409,7 @@ struct PlanReading {
     /// Whether the plan begins in the line that first names one of these days, as in "禮拜六一起去爬山？" after
     /// small talk. "後天好不好？" moves a plan that was there before, and its hour. So does a line that first names
     /// it with another day, as "禮拜四晚上的聚餐改禮拜五" and "聚餐禮拜四我不行，禮拜五呢？".
-    func begins(on own: Set<PlanDay>) -> Bool {
+    private func begins(on own: Set<PlanDay>) -> Bool {
         guard let first = days.first(where: { own.contains($0.day) }), !isMove(first),
             lines.firstIndex(where: { titleWords.contains(where: $0.text.contains) }) == first.line,
             let title = titleWords.lazy.compactMap(lines[first.line].text.firstRange).first
