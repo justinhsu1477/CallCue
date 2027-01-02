@@ -12,7 +12,12 @@ if [[ "${1:-}" == --rules ]]; then
     root=$work
     shift 2
 fi
-[[ "$*" == *.json* ]] || set -- "$@" "$here"/{practice,holdout,moves,fresh*}.json
+for word in "$@"; do
+    [[ "$word" != --* || "$word" == --(all|mixed) ]] && continue
+    echo "$word? Only --all and --mixed, and --rules <commit> before everything else." >&2
+    exit 2
+done
+[[ "$*" == *.json* ]] || set -- "$@" "$here"/{practice,holdout,moves,everyday,wordings,fresh*}.json
 
 swiftc -swift-version 6 -parse-as-library -module-name CallCueCore \
     -emit-library -static -emit-module -emit-module-path "$work/CallCueCore.swiftmodule" \

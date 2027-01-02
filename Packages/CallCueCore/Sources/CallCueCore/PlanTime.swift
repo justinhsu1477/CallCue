@@ -101,23 +101,32 @@ struct SpokenTime {
     let hour: Int
     let minute: Int
     /// "晚上" in "晚上七點".
-    let period: String?
+    var period: String?
+    /// In "七點太早，八點好不好？" the "早" is about seven. In "不要太早，八點好不好？" it is about eight.
+    let isTooEarly: Bool
     /// A bare "一點" is far more often "a little", as in "便宜一點", than one o'clock.
     let isDoubtful: Bool
     /// Set for "四點以後" and "六點以前".
     let limit: Limit?
     /// "三點才下課" says when a speaker is free, not when the plan starts. "八點才到得了" suggests eight.
     let isBusy: Bool
+    /// "昨天加班到九點" has passed.
+    let isPast: Bool
+    /// "昨天晚上十點" has as well, but the plan may take that hour over.
+    let followsPastDay: Bool
+    /// "它開到九點" and "他們九點打烊" name the end of something else.
+    let isEnd: Bool
     let range: Range<String.Index>
 
-    enum Limit { case after, before }
+    /// "六點才有空" is `free`.
+    enum Limit { case after, free, before }
 
     /// Whether another spoken hour can lie within this limit.
     func allows(_ other: SpokenTime) -> Bool {
         // The hour alone is enough: "四點以後" and "五點" share the same half of the day.
         let (own, others) = (hour * 60 + minute, other.hour * 60 + other.minute)
         return switch limit {
-        case .after: others % 720 >= own % 720
+        case .after, .free: others % 720 >= own % 720
         case .before: others % 720 <= own % 720 || own % 720 == 0
         case nil: true
         }
@@ -129,7 +138,7 @@ struct SpokenTime {
         // A single digit after "點" needs "分" or "零": "十二點一起吃飯" is not 12:01. In "三點五個人"
         // and "七點半小時就好" the number counts something else. "兩三點" is two or three o'clock.
         let pattern =
-            /(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))?(?:[，,、的約\s]|大概|大約|差不多)*(?:([0-9]{1,2}|十[一二]?|[一二兩三四五六七八九])\s*([、到至~-]|或|還是)?\s*)??([0-9]{1,2}|二十[一二三四]?|十[一二三四五六七八九]?|[零一二兩三四五六七八九])(?:[點点](?![心名餐])(半(?!個|小時)|一刻|三刻|[0-9]{1,2}分|[二三四五]?十[一二三四五六七八九]?分|[零一二三四五六七八九]{1,2}分|(?:[0-9]{1,2}|零[一二三四五六七八九]|[二三四五]?十[一二三四五六七八九]?)(?![0-9一二三四五六七八九十個位人名]|小時))?|:([0-9]{2}))/
+            /(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))?(?:[，,、的約\s]|大概|大約|差不多)*(?:([0-9]{1,2}|十[一二]?|[一二兩三四五六七八九])\s*([、到至~-]|或|還是)?\s*)??([0-9]{1,2}|二十[一二三四]?|十[一二三四五六七八九]?|[零一二兩三四五六七八九])(?:[點点](?![心名]|餐(?!廳))(半(?!個|小時)|一刻|三刻|[0-9]{1,2}分|[二三四五]?十[一二三四五六七八九]?分|[零一二三四五六七八九]{1,2}分|(?:[0-9]{1,2}|零[一二三四五六七八九]|[二三四五]?十[一二三四五六七八九]?)(?![0-9一二三四五六七八九十個位人名]|小時))?|:([0-9]{2}))/
         var end: String.Index?
         // Reads only the words between the days, so that "禮拜二十點" is not 20:00.
         var starts = [text.startIndex]
@@ -152,6 +161,25 @@ struct SpokenTime {
                 let hour = SpokenNumber.value(match.output.4), (0...24).contains(hour)
             else { return [] }
             let after = text[match.range.upperBound...]
+            // "收到，七點見" has no "到七點".
+            let words =
+                "，,、".contains(text[match.range.lowerBound])
+                ? "" : text[..<match.range.lowerBound]
+            // The words since a day that has passed: "昨天加班到十點" and "昨天去了，排到九點" are over. In "昨天訂了晚上
+            // 八點的票" and "昨天他說上班到六點" only the booking or the talk is.
+            let past = days.last { $0.range.upperBound <= words.endIndex }.flatMap { day in
+                day.day == nil && !day.isUnread
+                    && !text[..<day.range.upperBound].contains(/每.{0,4}$/)
+                    ? words[day.range.upperBound...] : nil
+            }
+            let isPast =
+                past?.contains(
+                    /^[^，,。？?！!說講問看改換排訂定知]*[班課忙睡玩唱]到$|去[了過][，,][^說講問要]*[排等]到$/) ?? false
+                && !after.hasPrefix("的")
+            let isTooEarly =
+                ["早", "晚"].contains(match.output.1)
+                && text[..<match.range.lowerBound].contains(
+                    /(?:^|[^要別能以想])(?:[太好]|.麼|比較|.[點点])$/)
             let isCount =
                 match.output.6 != nil && after.prefixMatch(of: /\s*(?:個|位|人|名|小時)/) != nil
             let minute: Int? =
@@ -176,15 +204,15 @@ struct SpokenTime {
             let followsDay = days.contains { $0.range.upperBound == match.range.lowerBound }
             if isBareOne, match.output.1 == nil {
                 // Never a time: "早一點", "快一點", "靠近一點", "一點都不", "一點點".
-                if before.map({ "早晚有快慢差了多少大小好近遠宜貴高低輕重".contains($0) }) ?? false
+                if before.map({ "早晚有快慢差了多少大小好近遠宜貴高低輕重聲靜淡辣甜鹹冷熱涼暖瘦鬆".contains($0) }) ?? false
                     || after.first.map({ "都也點点".contains($0) }) ?? false
                 {
                     return []
                 }
             }
-            let limit: Limit? =
-                after.prefixMatch(of: /\s*(?:以後|之後|過後)/) != nil
-                ? .after : after.prefixMatch(of: /\s*(?:以前|之前)/) != nil ? .before : nil
+            let limit: Limit? = after.prefixMatch(
+                of: /\s*(?:([以之][後前]|過後)|(?:多|左右)?才(?:會|能)?有空)/
+            ).map { $0.output.1.map { $0.hasSuffix("前") ? .before : .after } ?? .free }
             // "兩三點" names both hours, "兩到四點" starts at two.
             var hours = [hour]
             if let first = match.output.2.flatMap(SpokenNumber.value) {
@@ -199,13 +227,31 @@ struct SpokenTime {
             return hours.map {
                 SpokenTime(
                     hour: $0, minute: minute, period: match.output.1.map(String.init),
+                    isTooEarly: isTooEarly,
                     isDoubtful: isBareOne && hours == [hour] && match.output.1 == nil
                         && !followsDay && !followsMove,
                     limit: limit,
-                    isBusy: after.prefixMatch(of: /\s*(?:多|左右)?才(?:會|能)?(?:下|回|到家|結束|忙完|有空)/)
+                    isBusy: after.prefixMatch(of: /\s*(?:多|左右)?才(?:會|能)?(?:下|回|到家|結束|忙完)/)
                         != nil,
+                    isPast: isPast, followsPastDay: past?.allSatisfy { " 的".contains($0) } ?? false,
+                    isEnd: isEnd(before: words, after: after),
                     range: match.range)
             }
         }
+    }
+
+    /// Whether the words around an hour, or around the "幾點" that asks for it, say that a place closes then
+    /// or that nobody can come later. The hour when something else begins stays, because after
+    /// "他們十點才開" people go at ten. So do "我忙到七點", "你開會開到幾點？" and "到八點才有位子".
+    static func isEnd(before: Substring, after: Substring) -> Bool {
+        let isOfShop = before.contains(/(?:他們|它|那[家間邊裡])[^，,。？?！!]*$/)
+        return before.contains(/[能以]待到\s*$/)
+            || after.prefixMatch(of: /\s*以(?:後就?不[能行]|前都在)/) != nil
+            || after.prefixMatch(of: /\s*才/) == nil
+                && before.contains(
+                    /(?:^|[，,。？?！!\s])(?:(?![我你會課](?!家))[^，,。？?！!\s])+(?:[開館店局行池](?:好像)?|[館店局行池病們]只|只收)到\s*$/
+                )
+            || isOfShop
+                && after.prefixMatch(of: /\s*(?:開到|就?(?:打烊|收攤|關))/) != nil
     }
 }

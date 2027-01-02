@@ -138,7 +138,7 @@ public struct CallPlans: Sendable {
             }
             let (old, new) = (kept[same].draft.found.lines, draft.found.lines)
             let isWider =
-                outcome.ending != .detail && old != new && !plan.title.contains(/見面|碰面|會面/)
+                outcome.ending != .detail && old != new && !draft.namesNoActivity
                 && new.lowerBound <= old.lowerBound && old.upperBound <= new.upperBound
             if whole == nil, outcome.ending != .detail {
                 mentioned.append(isWider ? kept[same].draft : draft)

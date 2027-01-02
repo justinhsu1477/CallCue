@@ -17,10 +17,10 @@
 這三種不擋：
 
 - **`main` 也有的問題。** 照 [docs/known-problems.md](docs/known-problems.md) 的格式寫好一行，讓寫程式的人加進去。第 1 到 3 種而且平常就會遇到的，在回覆裡特別標出來，讓維護者看到。
-- **整體變好，只有幾通變差**：要附上 `run.sh` 改之前和改之後的分數，變差的每一通也都在 [docs/known-problems.md](docs/known-problems.md) 有一行。沒問就顯示錯的日子或時間不算在內，照樣擋。
+- **第 6 種，整體變好、只有幾通變差**：要附上 `run.sh` 改之前和改之後的分數，變差的每一通也都在 [docs/known-problems.md](docs/known-problems.md) 有一行。不用先問維護者，但回覆裡要列出變差的是哪幾通。沒問就顯示錯的日子或時間不算在內，照樣擋。
 - **很少見的**：要兩件以上平常不會發生的事湊在一起，例如剛好讀不到 LINE 的狀態。寫清楚是哪幾件。只看事件；說了什麼話，照第 6 種的「平常的說法」判斷。第 3 種，和使用者拒絕或停止以後還在聽，再少見也擋。掛斷不在這裡，因為 App 只能從聲音猜通話結束了，畫面也看得到它還在聽。
 
-其他都是附註。[docs/known-problems.md](docs/known-problems.md) 裡已經有的不用再報；這次修好的，那一行要刪掉。
+其他都是附註。`main` 的 [docs/known-problems.md](docs/known-problems.md) 裡已經有的不用再報；這次修好的，那一行要刪掉。
 
 ## 工具
 
@@ -32,7 +32,7 @@
 | `./scripts/try-app.sh` | 真的畫面和按鈕 | 馬上 |
 | `./scripts/try-app.sh --sample-test` | 內建的範例對話會出現什麼建議和摘要 | 12 秒 |
 | `./experiments/plan-detection/run.sh` | 真的模型從你編的對話找出什麼約定（[用法](experiments/plan-detection/README.md)） | 25 秒，每多一通加 3 秒 |
-| `./experiments/plan-detection/rules.sh` | 日期和時間的規則有沒有把本來對的弄錯，不問模型（[用法](experiments/plan-detection/README.md)） | 7 秒 |
+| `./experiments/plan-detection/rules.sh` | 日期和時間的規則有沒有把本來對的弄錯，不問模型（[用法](experiments/plan-detection/README.md)） | 10 秒 |
 | `./experiments/key-lines/run.sh` | 你編的對話，摘要會列出哪幾句（[用法](experiments/key-lines/README.md)） | 20 秒，40 句的通話再加 5 秒 |
 | `./experiments/call-flow/run.sh` | 編的通話裡，倒數、拒絕、停止、掛斷和文字有沒有照文件走。加上 `compare main` 列出行為哪裡跟 `main` 不同，加上 `pages` 把每一頁存成圖片（[用法](experiments/call-flow/README.md)） | 10 秒，第一次 20 秒 |
 | `gh pr checks <編號>` | GitHub 在乾淨的機器上跑 `check.sh` 的結果 | 馬上 |

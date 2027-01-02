@@ -41,12 +41,18 @@ struct SpokenLine {
     }
 
     /// The period spoken right after a day, as in "禮拜五晚上", when it does not belong to another
-    /// hour: "禮拜五早上九點開會，七點吃飯" says nothing about seven.
+    /// hour: "禮拜五早上九點開會，七點吃飯" says nothing about seven. Nor does "禮拜五早上" about two, which
+    /// may well be in the afternoon.
     func period(after index: String.Index, for hour: Int? = nil) -> String? {
         let period = /[的\s]?(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))/
         guard let match = text[index...].prefixMatch(of: period) else { return nil }
-        let owner = times.first { $0.range.overlaps(match.range) }
-        return owner.map { $0.hour == hour } ?? true ? String(match.output.1) : nil
+        let spoken = String(match.output.1)
+        if let owner = times.first(where: { $0.range.overlaps(match.range) }) {
+            return owner.hour == hour ? spoken : nil
+        }
+        let isMorning = ["早上", "上午", "早"].contains(spoken)
+        return isMorning && hour.map { !PlanTime.isUsual(hour: $0, period: spoken) } ?? false
+            ? nil : spoken
     }
 }
 
@@ -113,8 +119,12 @@ extension SpokenLine {
 }
 
 extension SpokenLine {
-    /// "我沒空" or "不行".
-    var declines: Bool { SpokenReply(text).declines }
+    /// "我沒空" or "不行". In "禮拜五不行，禮拜六呢？" only the second half asks.
+    var declines: Bool {
+        text.matches(of: /[^，,。？?！!；;]+[？?]?/).contains {
+            SpokenReply(String($0.output)).declines
+        }
+    }
 
     /// Whether it suggests something else instead of what stands, as in "還是禮拜五？".
     var isAlternative: Bool { text.contains(/改|換|還是|不然|呢|要不(?!要)/) }
@@ -168,10 +178,21 @@ struct SpokenReply {
         ) && !isQuestion
     }
 
+    /// "來不及" and "沒辦法那麼早" speak against an hour, not against a day.
+    var declinesHour: Bool { declines && text.contains(/來不及|[那這]麼[早晚]|太[早晚]/) }
+
     /// "禮拜五可以" or "禮拜五我有空".
     var agrees: Bool {
         text.contains(/(?:^|[^沒不哪])(?:有空|方便|可以|[Oo][Kk])|放假|休假|沒事|沒有事|沒班|沒問題|好啊|好喔/)
             && !declines && !isQuestion
+    }
+
+    /// Whether it only tells what happens then, as in "我後天要考試" and "今天好冷喔". "我要去陽明山，歡迎你來"
+    /// invites.
+    var isRemark: Bool {
+        text.contains(
+            /^[^，,。沒不]{0,5}?(?:要(?!不)|有(?!時間|開)|會(?:下雨|很)|[好很真][忙累冷熱煩])/)
+            && !text.contains(/[嗎呢吧你]|一起|[^喔哦啊][？?]/) && !agrees
     }
 
     /// "我要加班" and "我爸媽要來". Only a refusal when it answers a suggestion.
@@ -207,7 +228,7 @@ struct SpokenShift {
             after.wholeMatch(
                 of:
                     /(?:早上|上午|中午|下午|傍晚|晚上)?(?:好不好|可不可以|可以|好了|好嗎|行|怎麼樣|[呢嗎吧啊喔，, ])+/
-            ) != nil || line.text[..<range.lowerBound].contains(/(?:改|換|延|挪|移)[到成]?$/)
+            ) != nil || line.text[..<range.lowerBound].contains(/(?:改|換|延|挪|移|還是)[到成]?$/)
         let hasTime = line.times.contains {
             $0.range.lowerBound >= range.upperBound && $0.range.upperBound <= clause.endIndex
         }
@@ -218,7 +239,7 @@ struct SpokenShift {
     static func all(in text: String) -> [SpokenShift] {
         // "會晚半小時到" is being late, not a new time.
         let pattern =
-            /(提早|提前|往前(?:挪|移|推)?|早|順延|往後(?:延|挪|移|推)?|推遲|延後|延|晚|慢)(半|[0-9]{1,2}|[一二兩三四五六七八九十]{1,3})?(個?(?:小時|鐘頭)半?|個半(?:小時|鐘頭)|分鐘|天|個?(?:禮拜|星期|週|周))(?![一二三四五六日]|[內之以]|才?到|才|下班|起床|睡|出門)/
+            /(提早|提前|往前(?:挪|移|推)?|早|順延|往後(?:延|挪|移|推)?|推遲|延後|延|晚|慢)(半|[0-9]{1,2}|[一二兩三四五六七八九十]{1,3})?(個?(?:小時|鐘頭)半?|個半(?:小時|鐘頭)|分鐘|天|個?(?:禮拜|星期|週|周))(?![一二三四五六日末]|[內之以]|才?到|才|下班|起床|睡|出門)/
         let neighbours = text.matches(of: /隔天|隔日|第二天|前一天/).map {
             SpokenShift(
                 days: $0.output == "前一天" ? -1 : 1, minutes: 0, range: $0.range, isNeighbour: true)
