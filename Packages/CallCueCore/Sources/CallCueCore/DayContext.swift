@@ -56,12 +56,20 @@ struct DayContext {
             {
                 if all.isEmpty { result.append(spoken) }
                 let range = spoken.range.lowerBound..<end.range.upperBound
-                result += all.map {
+                // "禮拜一到五" is every week, so each of them is the next one, unless they talk about "下禮拜".
+                // "禮拜一到三" are days in a row, and "禮拜三" after it may also be the one a week earlier.
+                let isOneWeek = spoken.kind == .weekdayInWeek || spoken.isDate
+                let isEveryWeek =
+                    all.count > 4 && spoken.isWeekday && end.isWeekday
+                    && (weekInForce ?? today) <= today
+                let listed = all.map { day in
+                    let earlier = day.adding(days: -7)
+                    return isEveryWeek && earlier > today ? earlier : day
+                }
+                result += listed.map {
                     SpokenDate(day: $0, range: range, isEither: true, kind: spoken.kind)
                 }
-                // "禮拜二到禮拜天都有開" is every week, so "禮拜六" after it may also be the next one.
-                let isEveryWeek = spoken.kind != .weekdayInWeek && !spoken.isDate
-                weekdays += all.map { ($0, isEveryWeek ? line - Self.justNamed - 1 : line) }
+                weekdays += listed.map { ($0, isOneWeek ? line : line - Self.justNamed - 1) }
                 skipsNext = true
                 continue
             }
@@ -103,6 +111,11 @@ struct DayContext {
         month = today.inMonth(offset: offset, day: 1).map { ($0, line) }
     }
 
+    /// Monday of the week that they still talk about.
+    private var weekInForce: PlanDay? {
+        week.flatMap { line - $0.line <= Self.stillNamed ? $0.day : nil }
+    }
+
     /// Every day that the bare words can mean, or nil when they mean what they say.
     private func meanings(
         of spoken: SpokenDate, after previous: SpokenDate?, in text: String, today: PlanDay
@@ -112,10 +125,8 @@ struct DayContext {
             if let day = dayBefore(spoken, weekday: weekday, in: text) { return [day] }
             let same = weekdays.last { $0.day.weekday == weekday }
             if let same, line - same.line <= Self.justNamed { return [same.day] }
-            let inWeek = week.flatMap {
-                line - $0.line <= Self.stillNamed ? $0.day.adding(days: weekday) : nil
-            }
-            return Self.choices(spoken.day, [same?.day, inWeek], today: today)
+            return Self.choices(
+                spoken.day, [same?.day, weekInForce?.adding(days: weekday)], today: today)
         case .number(let number):
             let same = dates.last { $0.day.day == number }
             if let same, line - same.line <= Self.justNamed { return [same.day] }
@@ -209,5 +220,10 @@ extension SpokenDate {
         case .date, .number: true
         case .weekday, .weekdayInWeek, .other: false
         }
+    }
+
+    /// "禮拜五" without a week.
+    fileprivate var isWeekday: Bool {
+        if case .weekday = kind { true } else { false }
     }
 }

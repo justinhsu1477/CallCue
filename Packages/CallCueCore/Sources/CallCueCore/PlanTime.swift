@@ -199,7 +199,7 @@ struct SpokenTime {
                 }
             }
             let limit: Limit? =
-                after.prefixMatch(of: /\s*(?:以後|之後|過後)/) != nil
+                after.prefixMatch(of: /\s*(?:以後|之後|過後|(?:多|左右)?才(?:會|能)?有空)/) != nil
                 ? .after : after.prefixMatch(of: /\s*(?:以前|之前)/) != nil ? .before : nil
             // "兩三點" names both hours, "兩到四點" starts at two.
             var hours = [hour]

@@ -102,9 +102,9 @@ struct SpokenDate {
     private static func weekends(in text: String, today: PlanDay) -> [SpokenDate] {
         text.matches(of: /(上|下|這|每)?個?(?:(?:禮拜|星期|週|周|拜)六日|[週周]末)/).flatMap {
             match -> [SpokenDate] in
-            // "提前一個週末".
-            if match.output.0.hasPrefix("個"), let count = text[..<match.range.lowerBound].last,
-                "一二兩三四幾哪".contains(count)
+            // "提前一個週末", but not "這一個週末".
+            if match.output.0.hasPrefix("個"),
+                text[..<match.range.lowerBound].contains(/(?:^|[^上下這那每])[一二兩三四幾哪]$/)
             {
                 return []
             }
@@ -130,11 +130,13 @@ struct SpokenDate {
         // is next week together. "拜六" is short for it when the words after it go on from a day.
         // "拜五路財神" and "拜一下" are worship.
         let pattern =
-            /(上+|下+|這)?個?(?:禮拜|星期|週|周|拜(?=[一二三四五六](?:$|[，,。？?！!、\s早晚我你他她要有沒不可能會想去來到見約吃喝看打爬唱逛泡回出開加休放過上的是就才再還也都那跟和或在好行吧呢嗎啊喔啦欸耶]|中午|下[午班課]|傍晚|凌晨|半夜|大家|一起|拜[一二三四五六]|[0-9一二兩三四五六七八九十]{1,3}[點点])))([二三四五六日1-6]|一(?!起(?![床飛])|定)|天(?!色|氣(?!溫)))(?:(?![點点天次個:])|(?=[點点][心名餐]|天[氣色空亮黑]|個(?:人[票賽秀展]|性|別)))/
+            /(上+|下+|這)?個?(?:禮拜|星期|週|周|拜(?=[一二三四五六](?:$|[，,。？?！!\s早晚我你他她要有沒不可能會想去來到見約吃喝看打爬唱逛泡回出開加休放過上的是就才再還也都那跟和或在好行吧呢嗎啊喔啦欸耶]|中午|下[午班課]|傍晚|凌晨|半夜|大家|一起|拜[一二三四五六]|[0-9一二兩三四五六七八九十]{1,3}[點点])))([二三四五六日1-6]|一(?!起(?![床飛])|定)|天(?!色|氣(?!溫)))(?:(?![點点天次個:])|(?=[點点][心名餐]|天[氣色空亮黑]|個(?:人[票賽秀展]|性|別)))/
         return text.matches(of: pattern).flatMap { match -> [SpokenDate] in
             guard let weekday = weekday(match.output.2) else { return [] }
-            // "每個禮拜三", "去年禮拜天" and "下個月第一個禮拜三" are not simply the next such day.
             let before = text[..<match.range.lowerBound]
+            // "去拜拜一早就走" is worship.
+            if match.output.0.hasPrefix("拜"), before.hasSuffix("拜") { return [] }
+            // "每個禮拜三", "去年禮拜天" and "下個月第一個禮拜三" are not simply the next such day.
             if before.contains(/(?:每|去年的?|前年的?|上次的?|以前)個?$/) {
                 return [SpokenDate(day: nil, range: match.range)]
             }
@@ -163,8 +165,8 @@ struct SpokenDate {
             // "禮拜五六", "禮拜三或四" and "禮拜一到五". But "禮拜三四點" is a time.
             if let second = text[match.range.upperBound...].prefixMatch(
                 of:
-                    // "跟一些同學", "跟二姐" and "六福村" name no day.
-                    /(?:、|或是?|或者|還是|跟|和|([到至~～–—-]))?([一二三四五六]|日(?=[都我你哪，,。？?\s]|$))(?![點点個位人月號十天次半起定樣:些般福姐姊哥嫂伯叔舅姨姑樓歲杯隻張件])/
+                    // "跟一些同學", "跟二姐" and "六福村" name no day. Nor does "到三重".
+                    /(?:、|或是?|或者|還是|跟|和|([到至~～–—-](?=.(?:[都哪之其選挑你我早上下晚，,\s]|中午))))?([一二三四五六]|日(?=[都我你哪，,。？?\s]|$))(?![點点個位人月號十天次半起定樣:些般福姐姊哥嫂伯叔舅姨姑樓歲杯隻張件])/
             ),
                 let other = self.weekday(second.output.2),
                 second.output.0.count > 1 || other == weekday + 1

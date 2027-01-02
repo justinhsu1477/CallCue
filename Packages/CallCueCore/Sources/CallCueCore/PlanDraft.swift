@@ -84,12 +84,7 @@ public struct PlanDraft: Sendable {
         let new = days(later).subtracting(old)
         guard !old.isEmpty, !new.isEmpty else { return nil }
         // The refusal that led to the next day is often the last line of the earlier report.
-        let mayMove = lines[end...later.upperBound].contains { line in
-            // "那後天好了" decides for another day. "那後天呢？" may be about one more plan.
-            line.mayMove || line.isCorrection
-                || line.text.contains(/^[喔哦嗯啊欸好，, ]*那[^也，,。？?]{0,8}好了/)
-                    && line.days.contains { $0.day.map(new.contains) ?? false }
-        }
+        let mayMove = lines[end...later.upperBound].contains { $0.mayMove || $0.isCorrection }
         // "那明天見" at the end repeats the first plan. Without a word of the second it is one plan.
         let isShared = !days(later).isDisjoint(with: old)
         let isAccepted = later.contains { index in
@@ -312,10 +307,7 @@ public struct PlanDraft: Sendable {
         guard let hour = line.times.first(where: { $0.range.lowerBound >= day.range.upperBound })
         else { return false }
         return SpokenReply(String(line.text[hour.range.upperBound...])).declinesHour
-            || nearTimes.contains {
-                $0.line > day.line
-                    || $0.line == day.line && $0.range.lowerBound > hour.range.upperBound
-            }
+            || nearTimes.contains { $0.line > day.line }
     }
 
     /// Leaves out what another plan picked, unless this one picked it as well or has nothing else.
@@ -497,12 +489,12 @@ public struct PlanDraft: Sendable {
     ) -> [ClockTime] {
         // "我明天要考試，早上九點" names no hour for a plan on another day. Nor does "禮拜天三點回來" for a trip,
         // even while both days are offered.
-        let pickedDays = outcome.day.picked.map { [$0] } ?? days
+        func isWayBack(_ time: TimeMention) -> Bool {
+            lines[time.line].clause(around: time.range).contains(/回(?:來|到?家|程)/)
+        }
         func isForAnother(_ time: TimeMention) -> Bool {
-            guard let day = time.onlyDay else { return false }
-            let isWayBack =
-                lines[time.line].clause(around: time.range).contains(/回(?:來|到?家|程)/)
-            return isWayBack ? days != [day] : !pickedDays.contains(day)
+            guard let only = time.onlyDays, !only.isSuperset(of: days) else { return false }
+            return isWayBack(time) || !(outcome.day.picked.map(only.contains) ?? false)
         }
         if let weak = outcome.time, !nearTimes.contains(where: { weak.matches($0.readings) }),
             reading.times.contains(where: { $0.isWeak && weak.matches($0.readings) }),
@@ -512,13 +504,15 @@ public struct PlanDraft: Sendable {
             return times(clear, on: days, others: others) + weak.readings
         }
         var near = nearTimes.filter { !isForAnother($0) }
-        // "改到禮拜天下午" ends a "晚上七點" said before. Nobody named an hour for the afternoon.
+        // "改到禮拜天下午" ends a "晚上七點" said before. Nobody named an hour for the afternoon. When only a day of
+        // "這個週末" was refused, it ends the way back, as in "禮拜天早上去，下午四點回來".
         if days.count == 1, let moved = nearDays.last(where: { $0.day == days[0] }),
-            let period = nearDays.last(where: { $0.day == days[0] && $0.period != nil })?.period,
-            nearDays.contains(where: { $0.day != days[0] && $0.line <= moved.line })
+            let period = nearDays.last(where: { $0.day == days[0] && $0.period != nil })?.period
         {
+            let isMove = nearDays.contains { $0.day != days[0] && $0.line <= moved.line }
             near.removeAll { time in
                 !time.readings.contains { PlanTime.isIn(period, $0) }
+                    && (isMove || !reading.refusedDays.isEmpty && isWayBack(time))
             }
         }
         // "改下午好不好" ends "早上十點" on the same day as well.
@@ -544,6 +538,7 @@ public struct PlanDraft: Sendable {
         if !sameDay.isEmpty { near = sameDay }
         // "禮拜天三點回來" says nothing about a trip that starts on Saturday. The hour that was said for
         // the picked day always stays.
+        let pickedDays = outcome.day.picked.map { [$0] } ?? days
         if !near.isEmpty, near.allSatisfy({ isSaidForAnother($0, than: pickedDays) }) { return [] }
         // While the day is open and each has its own hour, so is the hour.
         let hoursOfDays = near.compactMap {
@@ -569,12 +564,13 @@ public struct PlanDraft: Sendable {
             return Self.choices(asides + near).flatMap(\.readings)
         }
         guard !near.isEmpty else {
-            // A hike has no hour when the only one was said in "晚上七點再去吃火鍋".
+            // A hike has no hour when the only one was said in "晚上七點再去吃火鍋" or for another day.
             let isOthers = reading.times.filter { picked.matches($0.readings) }.allSatisfy { time in
-                !isNamed(beside: time)
-                    && others.contains {
-                        $0.outcome.ending == .stands && $0.draft.isNamed(beside: time)
-                    }
+                isForAnother(time)
+                    || !isNamed(beside: time)
+                        && others.contains {
+                            $0.outcome.ending == .stands && $0.draft.isNamed(beside: time)
+                        }
             }
             return nearTimes.isEmpty && !isOthers ? picked.readings : []
         }
@@ -606,12 +602,13 @@ public struct PlanDraft: Sendable {
             let first = nearDays.first(where: { days.contains($0.day) }),
             first.line != time.line, first.day != last, !own.contains(first.day)
         else { return false }
-        let between = lines[min(first.line, time.line)...max(first.line, time.line)].dropFirst()
-        guard time.line < first.line else { return !between.contains(where: \.mayMove) }
+        if first.line < time.line {
+            return !lines[first.line...time.line].dropFirst().contains(where: \.mayMove)
+        }
         let line = lines[time.line]
-        return line.text[..<time.range.lowerBound].contains(/[我他她]|今天/)
-            && !line.clause(around: time.range).contains(/你|我們/) && !line.isProposal
-            && !isNamed(beside: time) && !between.contains { $0.mayMove || $0.isAlternative }
+        return reading.begins(on: Set(days)) && !line.isProposal
+            && line.text[..<time.range.lowerBound].contains(/我(?!們)|今天/)
+            && !line.clause(around: time.range).contains("你")
     }
 
     /// Whether the words around a time say what the plan is, as in "晚上七點再去吃火鍋".
