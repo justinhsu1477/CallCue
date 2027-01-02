@@ -394,9 +394,12 @@ public struct PlanDraft: Sendable {
             named[..<index].last { $0.line < mention.line }
             .map { $0.value == mention.value && lines[$0.line].speaker != line.speaker } ?? false
         if isAnswer, words.givesReason { return .refuses }
-        // "禮拜六喔？" leaves it open, but "禮拜六喔，那幾點？" goes along with it.
+        // "禮拜六喔？" leaves it open, but "禮拜六喔，那幾點？" goes along with it. So does an hour, also
+        // "那晚一個小時？".
         if isAnswer {
-            let goesAlong = !line.times.isEmpty || line.text.contains(/幾點|好了|就/)
+            let goesAlong =
+                !line.times.isEmpty || line.shifts.contains { $0.minutes != 0 }
+                || line.text.contains(/幾點|好了|就/)
             return goesAlong ? .offers : .doubts
         }
         return line.isProposal ? .offers : .mentions

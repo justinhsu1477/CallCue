@@ -12,8 +12,10 @@ struct DayContext {
     /// Monday of the last named week, and the first of the last named month.
     private var week: Named?
     private var month: Named?
-    /// "下禮拜五" and "三月六號".
-    private var weekdays: [Named] = []
+    /// The last week that somebody suggested. "我下禮拜要出國" suggests none, and "下禮拜一好嗎？" names a day.
+    private var offeredWeek: Named?
+    /// "下禮拜五" and "三月六號". `isEither` is one of the days of "這個週末".
+    private var weekdays: [(day: PlanDay, line: Int, isEither: Bool)] = []
     private var dates: [Named] = []
     /// The dates in the line before.
     private var lastDates: [PlanDay] = []
@@ -35,7 +37,9 @@ struct DayContext {
                 skipsNext = false
                 continue
             }
-            listen(to: text[position..<max(position, spoken.range.upperBound)], today: today)
+            listen(
+                to: text[position..<max(position, spoken.range.upperBound)], days: found,
+                today: today)
             position = max(position, spoken.range.upperBound)
             // "二十號，禮拜六" or "禮拜六，二十號" is one day, and the weekday tells the month.
             if let next = found.dropFirst(index + 1).first,
@@ -69,7 +73,7 @@ struct DayContext {
                 result += listed.map {
                     SpokenDate(day: $0, range: range, isEither: true, kind: spoken.kind)
                 }
-                weekdays += listed.map { ($0, isOneWeek ? line : line - Self.justNamed - 1) }
+                weekdays += listed.map { ($0, isOneWeek ? line : line - Self.justNamed - 1, true) }
                 skipsNext = true
                 continue
             }
@@ -82,19 +86,25 @@ struct DayContext {
             }
             remember(spoken, as: days)
         }
-        listen(to: text[position...], today: today)
+        listen(to: text[position...], days: found, today: today)
         lastDates = result.filter(\.isDate).compactMap(\.day)
         line += 1
         return result
     }
 
     /// Keeps "下禮拜" and "十月" even without a day.
-    private mutating func listen(to words: Substring, today: PlanDay) {
-        if let prefix = words.matches(
-            of: /(下+|這)個?(?:禮拜|星期|週|周|拜[一二三四五六])/
-        ).last?.output.1 {
-            let weeks = prefix == "這" ? 0 : prefix.count
+    private mutating func listen(to words: Substring, days: [SpokenDate], today: PlanDay) {
+        for match in words.matches(of: /(下+|這)個?(?:禮拜|星期|週|周|拜[一二三四五六])/) {
+            let weeks = match.output.1 == "這" ? 0 : match.output.1.count
             week = (today.adding(days: 7 * weeks - today.weekday), line)
+            guard !days.contains(where: { $0.range.overlaps(match.range) }) else { continue }
+            let clause = words[match.range.upperBound...].prefix { !"，,。！!".contains($0) }
+            let reply = SpokenReply(String(clause))
+            if !reply.declines, !reply.isRemark {
+                offeredWeek = week
+            } else if offeredWeek?.day == week?.day {
+                offeredWeek = nil
+            }
         }
         guard
             let match = words.matches(
@@ -124,7 +134,14 @@ struct DayContext {
         case .weekday(let weekday):
             if let day = dayBefore(spoken, weekday: weekday, in: text) { return [day] }
             let same = weekdays.last { $0.day.weekday == weekday }
-            if let same, line - same.line <= Self.justNamed { return [same.day] }
+            if let same, line - same.line <= Self.justNamed {
+                // "下禮拜好不好？" said since then leaves open which of the two it is. After "這個週末", which is no
+                // certain day either, every other week does.
+                let others = [offeredWeek, same.isEither ? week : nil].map { week in
+                    week.flatMap { $0.line >= same.line ? $0.day.adding(days: weekday) : nil }
+                }
+                return Self.choices(same.day, others, today: today) ?? [same.day]
+            }
             return Self.choices(
                 spoken.day, [same?.day, weekInForce?.adding(days: weekday)], today: today)
         case .number(let number):
@@ -200,11 +217,16 @@ struct DayContext {
         // While both weeks are possible, the named one goes on counting.
         case .weekday:
             let days = carried ?? [spoken.day].compactMap(\.self)
-            if days.count == 1 { weekdays.append((days[0], line)) } else { week?.line = line }
+            if days.count == 1 {
+                weekdays.append((days[0], line, false))
+            } else {
+                week?.line = line
+            }
         case .number:
             let days = carried ?? [spoken.day].compactMap(\.self)
             if days.count == 1 { dates.append((days[0], line)) } else { month?.line = line }
-        case .weekdayInWeek: weekdays += [spoken.day].compactMap(\.self).map { ($0, line) }
+        case .weekdayInWeek:
+            weekdays += [spoken.day].compactMap(\.self).map { ($0, line, spoken.isEither) }
         case .date:
             guard let day = spoken.day else { break }
             dates.append((day, line))

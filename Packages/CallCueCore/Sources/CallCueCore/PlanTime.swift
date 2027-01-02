@@ -112,18 +112,21 @@ struct SpokenTime {
     let isBusy: Bool
     /// "昨天加班到九點" has passed.
     let isPast: Bool
+    /// "昨天晚上十點" has as well, but the plan may take that hour over.
+    let followsPastDay: Bool
     /// "它開到九點" and "他們九點打烊" name the end of something else.
     let isEnd: Bool
     let range: Range<String.Index>
 
-    enum Limit { case after, before }
+    /// "六點才有空" is `free`.
+    enum Limit { case after, free, before }
 
     /// Whether another spoken hour can lie within this limit.
     func allows(_ other: SpokenTime) -> Bool {
         // The hour alone is enough: "四點以後" and "五點" share the same half of the day.
         let (own, others) = (hour * 60 + minute, other.hour * 60 + other.minute)
         return switch limit {
-        case .after: others % 720 >= own % 720
+        case .after, .free: others % 720 >= own % 720
         case .before: others % 720 <= own % 720 || own % 720 == 0
         case nil: true
         }
@@ -162,18 +165,21 @@ struct SpokenTime {
             let words =
                 "，,、".contains(text[match.range.lowerBound])
                 ? "" : text[..<match.range.lowerBound]
-            // "昨天晚上十點", "昨天加班到十點" and "昨天去了，排到九點" are over. In "昨天訂了晚上八點的票" only
-            // the booking is.
-            let isPast = days.contains { day in
-                day.day == nil && !day.isUnread && !text[..<day.range.lowerBound].hasSuffix("每")
-                    && day.range.upperBound <= words.endIndex
-                    && words[day.range.upperBound...].contains(
-                        /^[ 的]*$|^[^，,。？?！!]*[班課忙睡玩唱]到$|去[了過][，,].*[排等]到$/)
+            // The words since a day that has passed: "昨天加班到十點" and "昨天去了，排到九點" are over. In "昨天訂了晚上
+            // 八點的票" and "昨天他說上班到六點" only the booking or the talk is.
+            let past = days.last { $0.range.upperBound <= words.endIndex }.flatMap { day in
+                day.day == nil && !day.isUnread
+                    && !text[..<day.range.upperBound].contains(/每.{0,4}$/)
+                    ? words[day.range.upperBound...] : nil
             }
+            let isPast =
+                past?.contains(
+                    /^[^，,。？?！!說講問看改換排訂定知]*[班課忙睡玩唱]到$|去[了過][，,][^說講問要]*[排等]到$/) ?? false
+                && !after.hasPrefix("的")
             let isTooEarly =
                 ["早", "晚"].contains(match.output.1)
                 && text[..<match.range.lowerBound].contains(
-                    /(?:^|[^要別能以想])(?:[太很好更]|.麼|比較|.[點点])$/)
+                    /(?:^|[^要別能以想])(?:[太好]|.麼|比較|.[點点])$/)
             let isCount =
                 match.output.6 != nil && after.prefixMatch(of: /\s*(?:個|位|人|名|小時)/) != nil
             let minute: Int? =
@@ -204,9 +210,9 @@ struct SpokenTime {
                     return []
                 }
             }
-            let limit: Limit? =
-                after.prefixMatch(of: /\s*(?:以後|之後|過後|(?:多|左右)?才(?:會|能)?有空)/) != nil
-                ? .after : after.prefixMatch(of: /\s*(?:以前|之前)/) != nil ? .before : nil
+            let limit: Limit? = after.prefixMatch(
+                of: /\s*(?:([以之][後前]|過後)|(?:多|左右)?才(?:會|能)?有空)/
+            ).map { $0.output.1.map { $0.hasSuffix("前") ? .before : .after } ?? .free }
             // "兩三點" names both hours, "兩到四點" starts at two.
             var hours = [hour]
             if let first = match.output.2.flatMap(SpokenNumber.value) {
@@ -227,7 +233,7 @@ struct SpokenTime {
                     limit: limit,
                     isBusy: after.prefixMatch(of: /\s*(?:多|左右)?才(?:會|能)?(?:下|回|到家|結束|忙完)/)
                         != nil,
-                    isPast: isPast,
+                    isPast: isPast, followsPastDay: past?.allSatisfy { " 的".contains($0) } ?? false,
                     isEnd: isEnd(before: words, after: after),
                     range: match.range)
             }
@@ -243,7 +249,8 @@ struct SpokenTime {
             || after.prefixMatch(of: /\s*以(?:後就?不[能行]|前都在)/) != nil
             || after.prefixMatch(of: /\s*才/) == nil
                 && before.contains(
-                    /(?:^|[，,。？?！!\s])(?:(?![我你會課](?!家))[^，,。？?！!\s])+(?:[開館店局行池](?:好像)?|只收?)到\s*$/)
+                    /(?:^|[，,。？?！!\s])(?:(?![我你會課](?!家))[^，,。？?！!\s])+(?:[開館店局行池](?:好像)?|[館店局行池病們]只|只收)到\s*$/
+                )
             || isOfShop
                 && after.prefixMatch(of: /\s*(?:開到|就?(?:打烊|收攤|關))/) != nil
     }

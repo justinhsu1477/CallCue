@@ -35,18 +35,24 @@ struct SpokenLine {
         offeredPeriod = withoutHour(
             text.matches(
                 of:
-                    /(早上|上午|中午|下午|傍晚|晚上)(?=可以|有空|好|行|都|一起|見|吧|啊|呢|嗎|(?:出門|出發|集合)(?!的|時|前|後)|[，,。？?]|$)/
+                    /(早上|上午|中午|下午|傍晚|晚上)(?=可以|好|行|都|一起|見|吧|啊|呢|嗎|(?:出門|出發|集合)(?!的|時|前|後)|[，,。？?]|$)/
             ).map { ($0.output.1, $0.range) })
         movedPeriod = Self.movedPeriod(in: text)
     }
 
     /// The period spoken right after a day, as in "禮拜五晚上", when it does not belong to another
-    /// hour: "禮拜五早上九點開會，七點吃飯" says nothing about seven.
+    /// hour: "禮拜五早上九點開會，七點吃飯" says nothing about seven. Nor does "禮拜五早上" about two, which
+    /// may well be in the afternoon.
     func period(after index: String.Index, for hour: Int? = nil) -> String? {
         let period = /[的\s]?(凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|半夜|[早晚](?!一?[點点]))/
         guard let match = text[index...].prefixMatch(of: period) else { return nil }
-        let owner = times.first { $0.range.overlaps(match.range) }
-        return owner.map { $0.hour == hour } ?? true ? String(match.output.1) : nil
+        let spoken = String(match.output.1)
+        if let owner = times.first(where: { $0.range.overlaps(match.range) }) {
+            return owner.hour == hour ? spoken : nil
+        }
+        let isMorning = ["早上", "上午", "早"].contains(spoken)
+        return isMorning && hour.map { !PlanTime.isUsual(hour: $0, period: spoken) } ?? false
+            ? nil : spoken
     }
 }
 
@@ -179,6 +185,14 @@ struct SpokenReply {
     var agrees: Bool {
         text.contains(/(?:^|[^沒不哪])(?:有空|方便|可以|[Oo][Kk])|放假|休假|沒事|沒有事|沒班|沒問題|好啊|好喔/)
             && !declines && !isQuestion
+    }
+
+    /// Whether it only tells what happens then, as in "我後天要考試" and "今天好冷喔". "我要去陽明山，歡迎你來"
+    /// invites.
+    var isRemark: Bool {
+        text.contains(
+            /^[^，,。沒不]{0,5}?(?:要(?!不)|有(?!時間|開)|會(?:下雨|很)|[好很真][忙累冷熱煩])/)
+            && !text.contains(/[嗎呢吧你]|一起|[^喔哦啊][？?]/) && !agrees
     }
 
     /// "我要加班" and "我爸媽要來". Only a refusal when it answers a suggestion.

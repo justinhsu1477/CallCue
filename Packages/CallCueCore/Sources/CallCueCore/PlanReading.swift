@@ -47,6 +47,8 @@ struct PlanReading {
         /// The hour of something else, as in "他們開到九點". The user only sees it when the model picks it
         /// beside one of the plan's own.
         var isElsewhere = false
+        /// "我八點才有空" and "八點以後" only limit the hour.
+        var isLimit = false
     }
 
     /// The days named for the plan. The weak ones only count when there is no other.
@@ -152,19 +154,14 @@ struct PlanReading {
         let rest = line.text[day.range.upperBound..<(next?.range.lowerBound ?? line.text.endIndex)]
         // "禮拜天回來" is the way back once the trip was named with a day of its own. For "去車站等你" it
         // may be the day that counts.
-        let isTrip = lines.contains { line in
-            line.days.contains {
-                titleWords.contains(where: line.clause(around: $0.range).contains)
-            }
-        }
         let isReturn =
-            isTrip && rest.contains(/^[^，,。沒不]{0,8}?(?:回(?:來|到?家|程)|起(?:來|床))/)
-        let isReason =
-            rest.contains(
-                /^[^，,。沒不]{0,5}?(?:要(?!不)|有(?!時間)|會(?:下雨|很)|[好很真][忙累冷熱煩])/)
-            && !rest.contains(/[嗎呢吧你]|一起|[^喔哦啊][？?]/)
-            && !SpokenReply(String(rest)).agrees
-        return (isReturn || isReason)
+            rest.contains(/^[^，,。沒不]{0,8}?(?:回(?:來|到?家|程)|起(?:來|床))/)
+            && lines.contains { line in
+                line.days.contains {
+                    titleWords.contains(where: line.clause(around: $0.range).contains)
+                }
+            }
+        return (isReturn || SpokenReply(String(rest)).isRemark)
             && !titleWords.contains { clause.contains($0) || rest.contains($0) }
     }
 
@@ -224,12 +221,15 @@ struct PlanReading {
         var all = lines.enumerated().flatMap { index, line in
             line.times.filter { waitsForEnd || !$0.isBusy }.map { (line: index, time: $0) }
         }
-        // "七點太早，八點好不好？" stays in the evening of "晚上七點". When nothing else tells the part of the
-        // day, "這麼早，六點喔？" is in the morning.
+        // "七點太早，八點好不好？" stays in the evening of "晚上七點". When nothing told the part of the day where
+        // the seven was named first, it is in the morning.
         for index in all.indices where all[index].time.isTooEarly {
             let period = all[index].time.period
             all[index].time.period = nil
-            if hours(of: all[index].time, at: all[index].line, spoken: all).count > 1 {
+            let last = all[..<index].last { range.contains($0.line) }
+            let early = all.first { range.contains($0.line) && $0.time.hour == last?.time.hour }
+            let (line, time) = early ?? all[index]
+            if hours(of: time, at: line, spoken: all, takesRemarks: false).count > 1 {
                 all[index].time.period = period
             }
         }
@@ -237,12 +237,20 @@ struct PlanReading {
         let hasOthers = own.contains { line, time in
             range.contains(line) && !time.isDoubtful && !isOver(time, in: lines[line])
         }
-        // "四點以後都可以" is only a limit once "那五點" follows.
+        func readings(_ time: SpokenTime, at index: Int) -> [ClockTime] {
+            hours(of: time, at: index, spoken: all).map { ClockTime(hour: $0, minute: time.minute) }
+        }
+        // "四點以後都可以" is only a limit once "那五點" follows, and "六點才有空" also after "晚上七點？".
         func isPassedLimit(_ limit: SpokenTime, at index: Int) -> Bool {
             guard limit.limit != nil else { return false }
             return own.contains { line, time in
-                line > index && range.contains(line) && time.limit == nil && !time.isDoubtful
-                    && limit.allows(time)
+                guard range.contains(line), time.limit == nil, !time.isDoubtful else {
+                    return false
+                }
+                if line > index { return limit.allows(time) }
+                let (early, free) = (readings(time, at: line), readings(limit, at: index))
+                return limit.limit == .free && line < index && early.count == free.count
+                    && zip(early, free).allSatisfy { $0 >= $1 }
             }
         }
         for (index, line) in lines.enumerated() {
@@ -250,19 +258,18 @@ struct PlanReading {
             where !(time.isDoubtful && hasOthers) && !isPassedLimit(time, at: index) {
                 allTimes.append(
                     .init(
-                        line: index,
-                        readings: hours(of: time, at: index, spoken: all).map {
-                            ClockTime(hour: $0, minute: time.minute)
-                        },
-                        range: time.range, words: String(line.text[time.range]),
+                        line: index, readings: readings(time, at: index), range: time.range,
+                        words: String(line.text[time.range]),
                         isWeak: isOver(time, in: line), onlyDays: aside(of: time, at: index),
-                        isElsewhere: isElsewhere(time, at: index)))
+                        isElsewhere: isElsewhere(time, at: index), isLimit: time.limit != nil))
             }
             for shift in line.shifts where shift.minutes != 0 {
-                let base = times.last {
+                let before = times.filter {
                     range.contains($0.line) && !$0.isShift && !$0.isWeak
                         && ($0.line < index || $0.range.upperBound <= shift.range.lowerBound)
                 }
+                // "我八點才有空" tells why "那延後一個小時" and not from where.
+                let base = before.last { !$0.isLimit } ?? before.last
                 guard range.contains(index), let base else { continue }
                 // "早一個小時" from 00:30 is the day before, so nothing is left of it.
                 let readings = base.readings.compactMap { $0.adding(minutes: shift.minutes) }
@@ -315,10 +322,13 @@ struct PlanReading {
     private func isElsewhere(_ time: SpokenTime, at index: Int) -> Bool {
         let line = lines[index]
         let after = line.text[time.range.upperBound...]
-        // "我兒子九點就睡了" limits a visit. Before a call it may be when they begin.
+        // "我兒子九點就睡了" limits a visit, and so does "早上五點就醒了". Before a call either may be when they
+        // begin, and so may the end of a nap.
+        let sleep = after.prefixMatch(
+            of: /\s*多?(?:就(起床|起來|醒)[^，,。？?！!]*了|[就要][要會去]*(?:睡|上床))/)
+        let isMorning = PlanTime.hours(time.hour, period: time.period).allSatisfy { $0 < 12 }
         let isAsleep =
-            after.prefixMatch(
-                of: /\s*多?(?:就(?:起床|起來|醒)[^，,。？?！!]*了|[就才要][要會去]*(?:睡|上床))/) != nil
+            sleep.map { $0.output.1 == nil || isMorning } ?? false
             && lines[range].contains {
                 $0.text.contains(/[來去到][^，,。？?！!]{0,4}(?:家|[爸媽嬤婆]|[阿外]公)/)
             }
@@ -333,13 +343,21 @@ struct PlanReading {
         // "我十點要開會，開完去找你". Without the second half the meeting may be why they go.
         let isFirst =
             after.contains(
-                /^(?:[要得](?!下)|還?有)[^。？?！!]*(?:[開上考接]完|下[課班])[再就]?(?:去找你|過去(?:找你|[，,。！!]|$))/)
+                /^(?:[要得](?!下)|還?有)[^，,。？?！!]{0,4}(?:會[^。？?！!]*開完|課[^。？?！!]*(?:上完|下課)|([考接])[^。？?！!]*\1完)[再就]?(?:去找你|過去(?:找你|[，,。！!]|$))/
+            )
             && !titleWords.contains(where: line.clause(around: time.range).contains)
         // "不過我六點要回家" is no errand, because after "一起下班？" both leave then.
         let isErrand =
             line.text[..<time.range.lowerBound].contains(/不過|可是|但/)
             && after.contains(/^還?有事(?:[喔欸，,。！!]|$)/)
-        return time.isPast || isFirst || isErrand
+        // "昨天晚上十點他還在傳訊息" is small talk. In "上禮拜六晚上八點練團，這禮拜六也是" the plan takes the hour over.
+        let isSmallTalk =
+            time.followsPastDay
+            && !titleWords.contains(where: line.clause(around: time.range).contains)
+            && !lines[range].contains {
+                $0.text.contains(/一樣|同(?!事|學)|也是|照舊|不變|改|換|延|補|再|取消/)
+            }
+        return time.isPast || isSmallTalk || isFirst || isErrand
             || isEnd && !waitsForEnd && !isTakenUp(time, at: index)
     }
 
@@ -353,10 +371,11 @@ struct PlanReading {
         let closing =
             /\s*多?(?:以後就?不[能行][^，,。？?！!]*|以前都在家?|[就才要會去]*(?:打烊|收攤|關[門店]?|睡(?:午?覺)?|上床|(?:起床|起來|醒)[^，,。？?！!]*了))?(?:而已)?/
         let rest = String(lines[index].text[time.range.upperBound...].trimmingPrefix(closing))
-        return ([rest] + lines[(index + 1)...].map(\.text)).flatMap(SpokenLine.clauses).contains {
-            $0.wholeMatch(of: isPlain) == nil && !$0.contains(isInTime)
-                && SpokenTime.all(in: String($0), days: []).isEmpty
-        }
+        return ([rest] + lines[(index + 1)...].map(\.text)).lazy.flatMap(SpokenLine.clauses)
+            .contains {
+                ($0.contains("等") || $0.wholeMatch(of: isPlain) == nil && !$0.contains(isInTime))
+                    && SpokenTime.all(in: String($0), days: []).isEmpty
+            }
     }
 
     /// Whether an hour belongs to a day that has passed, as in "昨天加班到晚上十點".
@@ -419,14 +438,15 @@ struct PlanReading {
     /// it. A period spoken for another day says nothing about this one: after "禮拜五晚上十點",
     /// "禮拜六九點" can be either. When the words disagree, both readings stay.
     private func hours(
-        of time: SpokenTime, at index: Int, spoken: [(line: Int, time: SpokenTime)]
+        of time: SpokenTime, at index: Int, spoken: [(line: Int, time: SpokenTime)],
+        takesRemarks: Bool = true
     ) -> [Int] {
         let open = PlanTime.hours(time.hour, period: time.period)
         guard time.period == nil, open.count > 1 else { return open }
         let line = lines[index]
         let moves =
             time.isTooEarly
-            || line.text.contains(/改|換|還是|不然|一樣|提早|提前|延|早一點|晚一點|太[早晚]|^[^，,]{0,3}那/)
+            || line.text.contains(/改|換|還是|一樣|提早|提前|延|早一點|晚一點|太[早晚]|^[^，,]{0,3}那/)
         let own = daysInForce(index, before: time.range.lowerBound)
         let namesDay = days.contains { $0.line == index } && !line.text.contains(/改|換|一樣/)
         func isOtherDay(_ days: Set<PlanDay>?) -> Bool {
@@ -461,15 +481,20 @@ struct PlanReading {
             return agreed.count == 1 ? only : open
         }
 
-        // "早上可以" answered by "那九點". After "早上九點？" it takes a proposal, as "下午可以" is. "我晚上都睡不好"
-        // is none.
+        // "早上可以" answered by "那九點". After "早上九點？" it takes a proposal, as "下午可以" is, or "下午呢？" once
+        // somebody takes it up. "我晚上都睡不好" is none.
+        func isTaken(_ offer: Int) -> Bool {
+            lines[offer].movedPeriod != nil
+                && (!lines[offer].text.contains(/[呢嗎？?]|好不好|可不可以/)
+                    || lines.dropFirst(offer + 1).first?.isAcceptance ?? false)
+        }
         let offer = (range.lowerBound...max(index, range.lowerBound)).last {
-            lines[$0].offeredPeriod != nil
+            lines[$0].offeredPeriod != nil && (takesRemarks || lines[$0].movedPeriod != nil)
         }
         if let offer, let offered = lines[offer].offeredPeriod,
             PlanTime.isUsual(hour: time.hour, period: offered),
             !near.contains(where: {
-                $0.time.period != nil && ($0.line >= offer || lines[offer].movedPeriod == nil)
+                $0.time.period != nil && ($0.line >= offer || !isTaken(offer))
             }),
             !isOtherDay(daysInForce(offer))
         {
