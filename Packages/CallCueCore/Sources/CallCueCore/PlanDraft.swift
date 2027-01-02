@@ -306,8 +306,11 @@ public struct PlanDraft: Sendable {
         let line = lines[day.line]
         guard let hour = line.times.first(where: { $0.range.lowerBound >= day.range.upperBound })
         else { return false }
+        let refused = nearTimes.filter { $0.line == day.line && $0.range == hour.range }
         return SpokenReply(String(line.text[hour.range.upperBound...])).declinesHour
-            || nearTimes.contains { $0.line > day.line }
+            || nearTimes.contains {
+                $0.line > day.line && Set($0.readings).isDisjoint(with: refused.flatMap(\.readings))
+            }
     }
 
     /// Leaves out what another plan picked, unless this one picked it as well or has nothing else.

@@ -101,7 +101,9 @@ struct SpokenTime {
     let hour: Int
     let minute: Int
     /// "晚上" in "晚上七點".
-    let period: String?
+    var period: String?
+    /// In "七點太早，八點好不好？" the "早" is about seven. In "不要太早，八點好不好？" it is about eight.
+    let isTooEarly: Bool
     /// A bare "一點" is far more often "a little", as in "便宜一點", than one o'clock.
     let isDoubtful: Bool
     /// Set for "四點以後" and "六點以前".
@@ -168,6 +170,10 @@ struct SpokenTime {
                     && words[day.range.upperBound...].contains(
                         /^[ 的]*$|^[^，,。？?！!]*[班課忙睡玩唱]到$|去[了過][，,].*[排等]到$/)
             }
+            let isTooEarly =
+                ["早", "晚"].contains(match.output.1)
+                && text[..<match.range.lowerBound].contains(
+                    /(?:^|[^要別能以想])(?:[太很好更]|.麼|比較|.[點点])$/)
             let isCount =
                 match.output.6 != nil && after.prefixMatch(of: /\s*(?:個|位|人|名|小時)/) != nil
             let minute: Int? =
@@ -215,6 +221,7 @@ struct SpokenTime {
             return hours.map {
                 SpokenTime(
                     hour: $0, minute: minute, period: match.output.1.map(String.init),
+                    isTooEarly: isTooEarly,
                     isDoubtful: isBareOne && hours == [hour] && match.output.1 == nil
                         && !followsDay && !followsMove,
                     limit: limit,

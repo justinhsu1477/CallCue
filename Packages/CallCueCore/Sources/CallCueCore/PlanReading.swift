@@ -11,8 +11,8 @@ struct PlanReading {
     private(set) var allTimes: [TimeMention] = []
     /// The hours that may be the plan's.
     var times: [TimeMention] { allTimes.filter { !$0.isElsewhere } }
-    /// The days of "這個週末" that somebody refused. They are no choice any more, but the plan moved from
-    /// there, and "早上" said with one still counts.
+    /// The days that the plan moved from: those of "這個週末" that somebody refused, and the last one before
+    /// "改禮拜五". "晚上" said with one still counts, also when it is no choice, as in "我禮拜四晚上要加班".
     private(set) var refusedDays: [DayMention] = []
     /// Where a day is named that this code cannot work out.
     private(set) var unread: [(line: Int, range: Range<String.Index>)] = []
@@ -139,6 +139,8 @@ struct PlanReading {
         for index in days.indices where clear.contains(days[index].day) {
             days[index].isWeak = false
         }
+        refusedDays += zip(days, days.dropFirst())
+            .filter { range.contains($0.line) && isMove($1) }.map(\.0)
     }
 
     /// Whether a day is only named for what happens then or for the way back, as in "我後天要考試",
@@ -219,8 +221,17 @@ struct PlanReading {
 
     private mutating func readTimes() {
         // Whoever is fetched may mean "三點才下課".
-        let all = lines.enumerated().flatMap { index, line in
+        var all = lines.enumerated().flatMap { index, line in
             line.times.filter { waitsForEnd || !$0.isBusy }.map { (line: index, time: $0) }
+        }
+        // "七點太早，八點好不好？" stays in the evening of "晚上七點". When nothing else tells the part of the
+        // day, "這麼早，六點喔？" is in the morning.
+        for index in all.indices where all[index].time.isTooEarly {
+            let period = all[index].time.period
+            all[index].time.period = nil
+            if hours(of: all[index].time, at: all[index].line, spoken: all).count > 1 {
+                all[index].time.period = period
+            }
         }
         let own = all.filter { !isElsewhere($0.time, at: $0.line) }
         let hasOthers = own.contains { line, time in
@@ -358,10 +369,27 @@ struct PlanReading {
     }
 
     /// Whether the plan begins in the line that first names one of these days, as in "禮拜六一起去爬山？" after
-    /// small talk. "後天好不好？" moves a plan that was there before, and its hour.
+    /// small talk. "後天好不好？" moves a plan that was there before, and its hour. So does a line that first names
+    /// it with another day, as "禮拜四晚上的聚餐改禮拜五" and "聚餐禮拜四我不行，禮拜五呢？".
     func begins(on own: Set<PlanDay>) -> Bool {
-        lines.firstIndex { line in titleWords.contains(where: line.text.contains) }
-            .map { line in days.first { own.contains($0.day) }?.line == line } ?? false
+        guard let first = days.first(where: { own.contains($0.day) }), !isMove(first),
+            lines.firstIndex(where: { titleWords.contains(where: $0.text.contains) }) == first.line,
+            let title = titleWords.lazy.compactMap(lines[first.line].text.firstRange).first
+        else { return false }
+        let named = days.filter { $0.line == first.line }
+        let clause = lines[first.line].clause(around: title)
+        let beside =
+            named.last {
+                $0.range.lowerBound >= clause.startIndex && $0.range.upperBound <= title.lowerBound
+            } ?? named.first { $0.range.lowerBound >= title.upperBound } ?? named.last
+        return named.contains { $0.range == beside?.range && own.contains($0.day) }
+    }
+
+    /// Whether the plan moves to this day, as in "改禮拜五好不好？" and "晚一天".
+    private func isMove(_ day: DayMention) -> Bool {
+        let line = lines[day.line]
+        return line.text[..<day.range.lowerBound].contains(/改|換|延|提早|提前|挪|移/)
+            || line.shifts.contains { $0.range == day.range && !$0.isNeighbour }
     }
 
     /// The days that a word at this place is about: those named last. Several when their words leave
@@ -396,7 +424,9 @@ struct PlanReading {
         let open = PlanTime.hours(time.hour, period: time.period)
         guard time.period == nil, open.count > 1 else { return open }
         let line = lines[index]
-        let moves = line.text.contains(/改|換|還是|不然|一樣|提早|提前|延|早一點|晚一點|太[早晚]|^[^，,]{0,3}那/)
+        let moves =
+            time.isTooEarly
+            || line.text.contains(/改|換|還是|不然|一樣|提早|提前|延|早一點|晚一點|太[早晚]|^[^，,]{0,3}那/)
         let own = daysInForce(index, before: time.range.lowerBound)
         let namesDay = days.contains { $0.line == index } && !line.text.contains(/改|換|一樣/)
         func isOtherDay(_ days: Set<PlanDay>?) -> Bool {
